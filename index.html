@@ -1,1721 +1,1402 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>漫步 AI 導遊 · 隨身旅遊夥伴</title>
-
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Google Fonts: Inter & Noto Sans TC -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-  <!-- Lucide Icons -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-
-  <!-- Leaflet CSS & JS -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-
-  <!-- Tailwind 自訂設定 -->
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['"Noto Sans TC"', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-          },
-          colors: {
-            cream: '#FAF8F5',
-            surface: '#FFFFFF',
-            ink: '#1E293B',
-            inkLight: '#475569',
-            muted: '#94A3B8',
-            coral: '#E06D43',
-            coralDark: '#C85A32',
-            coralSoft: '#FDF1EC',
-            amberWarm: '#D97706',
-            slateBorder: '#E8E4DC',
-          },
-          boxShadow: {
-            'soft': '0 4px 20px -2px rgba(30, 41, 59, 0.06)',
-            'card': '0 2px 12px rgba(30, 41, 59, 0.04)',
-            'float': '0 10px 30px -5px rgba(30, 41, 59, 0.16)',
-            'sheet': '0 -10px 40px rgba(15, 23, 42, 0.15)',
-          }
-        }
-      }
-    }
-  </script>
-
-  <style>
-    /* 基礎與安全區域設定 */
-    html, body {
-      margin: 0;
-      padding: 0;
-      background-color: #EDEAE4;
-      color: #1E293B;
-      -webkit-tap-highlight-color: transparent;
-      overscroll-behavior-y: none;
-    }
-
-    /* 隱藏水平捲軸但保留滑動功能 */
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-
-    /* 手機安全區域 padding */
-    .pb-safe {
-      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-    }
-    .pt-safe {
-      padding-top: max(0.75rem, env(safe-area-inset-top));
-    }
-
-    /* 骨架屏微光動畫 */
-    @keyframes shimmer {
-      0% { background-position: -200% 0; }
-      100% { background-position: 200% 0; }
-    }
-    .skeleton {
-      background: linear-gradient(90deg, #EFECE6 25%, #E5E1D8 50%, #EFECE6 75%);
-      background-size: 200% 100%;
-      animation: shimmer 1.5s infinite linear;
-    }
-
-    /* 地圖使用者位置藍色脈衝圓點 */
-    .user-pulse-marker {
-      position: relative;
-      width: 20px;
-      height: 20px;
-    }
-    .user-pulse-dot {
-      position: absolute;
-      inset: 3px;
-      background-color: #2563EB;
-      border: 2.5px solid #FFFFFF;
-      border-radius: 9999px;
-      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.5);
-      z-index: 2;
-    }
-    .user-pulse-ring {
-      position: absolute;
-      inset: -8px;
-      border-radius: 9999px;
-      background-color: rgba(37, 99, 235, 0.35);
-      animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
-      z-index: 1;
-    }
-    @keyframes pulse-ring {
-      0% { transform: scale(0.5); opacity: 0.9; }
-      100% { transform: scale(2.2); opacity: 0; }
-    }
-
-    /* 地圖景點編號標記 */
-    .spot-pin {
-      width: 34px;
-      height: 34px;
-      background-color: #E06D43;
-      color: #FFFFFF;
-      border: 2.5px solid #FFFFFF;
-      border-radius: 9999px 9999px 9999px 4px;
-      transform: rotate(-45deg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 4px 10px rgba(224, 109, 67, 0.45);
-      font-weight: 700;
-      font-size: 13px;
-      transition: transform 0.2s ease, background-color 0.2s ease;
-    }
-    .spot-pin span {
-      transform: rotate(45deg);
-    }
-    .spot-pin.active {
-      background-color: #1E293B;
-      transform: rotate(-45deg) scale(1.18);
-      z-index: 1000 !important;
-    }
-
-    /* 語音音波動畫 */
-    @keyframes eq {
-      0%, 100% { height: 4px; }
-      50% { height: 14px; }
-    }
-    .eq-bar {
-      width: 3px;
-      border-radius: 999px;
-      background-color: #E06D43;
-      animation: eq 0.8s ease-in-out infinite;
-    }
-    .eq-bar:nth-child(2) { animation-delay: 0.2s; }
-    .eq-bar:nth-child(3) { animation-delay: 0.4s; }
-    .eq-paused .eq-bar {
-      animation: none;
-      height: 4px;
-    }
-
-    /* 底部抽屜轉場 */
-    .sheet-backdrop {
-      transition: opacity 0.25s ease;
-    }
-    .sheet-panel {
-      transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
-    }
-
-    /* 調整 Leaflet 控制項位置避免被遮擋 */
-    .leaflet-top.leaflet-left {
-      top: 12px;
-      left: 12px;
-    }
-    .leaflet-control-zoom a {
-      border-radius: 10px !important;
-      color: #1E293B !important;
-      border: 1px solid #E8E4DC !important;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.08) !important;
-    }
-    .leaflet-control-zoom-in { margin-bottom: 4px !important; }
-  </style>
-</head>
-<body class="font-sans antialiased selection:bg-coralSoft selection:text-coral">
-
-  <!-- 手機版置中容器 -->
-  <div id="app-shell" class="relative w-full max-w-md mx-auto min-h-[100dvh] h-[100dvh] bg-cream flex flex-col overflow-hidden sm:shadow-2xl sm:border-x sm:border-slateBorder">
-
-    <!-- 頂部固定導覽列 -->
-    <header class="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-slateBorder/70 px-4 pt-safe pb-3 flex items-center gap-2.5 shrink-0">
-      <!-- 位置膠囊條（點擊開啟手動切換） -->
-      <button id="btn-open-location" type="button" class="flex-1 min-w-0 h-11 bg-white border border-slateBorder rounded-full px-3.5 flex items-center gap-2 shadow-card active:scale-[0.98] transition-transform text-left">
-        <span class="w-6 h-6 rounded-full bg-coralSoft text-coral flex items-center justify-center shrink-0">
-          <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
-        </span>
-        <div class="flex-1 min-w-0">
-          <p id="header-location-name" class="text-sm font-semibold text-ink truncate">正在定位中...</p>
-          <p id="header-location-sub" class="text-[11px] text-muted truncate leading-tight">點擊手動輸入或切換地點</p>
-        </div>
-        <i data-lucide="chevron-down" class="w-4 h-4 text-muted shrink-0"></i>
-      </button>
-
-      <!-- 重新定位按鈕 -->
-      <button id="btn-relocate" type="button" aria-label="重新定位" class="w-11 h-11 rounded-full bg-ink text-white flex items-center justify-center shadow-card active:scale-95 transition-transform shrink-0 hover:bg-slate-800">
-        <i id="icon-relocate" data-lucide="locate-fixed" class="w-5 h-5"></i>
-      </button>
-    </header>
-
-    <!-- 主要內容區域（三個分頁切換） -->
-    <main class="relative flex-1 overflow-hidden">
-
-      <!-- ==================== 分頁 1：探索 ==================== -->
-      <section id="tab-explore" class="tab-view absolute inset-0 overflow-y-auto no-scrollbar pb-28">
-        <!-- 歡迎標題與半徑切換 -->
-        <div class="px-4 pt-4 pb-2 flex items-end justify-between gap-2">
-        <!-- 分類水平滑動標籤（支援複選） -->
-        <div id="category-bar" class="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 pt-2.5 pb-1.5">
-          <!-- 由 JS 動態渲染 -->
-        </div>
-
-        <!-- 複選提示與套用更新列 -->
-        <div id="category-action-bar" class="px-4 pb-2 flex items-center justify-between gap-2">
-          <p id="category-hint-text" class="text-[11px] text-muted truncate">可複選多個主題分類</p>
-          <button id="btn-apply-categories" type="button" class="shrink-0 h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 border border-slateBorder bg-white text-inkLight active:scale-95 transition-all">
-            <i data-lucide="search" class="w-3.5 h-3.5"></i>
-            <span id="btn-apply-categories-text">更新推薦</span>
-          </button>
-        </div>
-
-        <!-- 定位失敗或提示橫幅 -->
-        <div id="location-alert" class="hidden mx-4 mt-1 mb-3 p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 flex items-start gap-3">
-          <i data-lucide="compass" class="w-5 h-5 text-amberWarm shrink-0 mt-0.5"></i>
-          <div class="flex-1 min-w-0">
-            <p id="location-alert-title" class="text-sm font-semibold text-amber-900">無法自動取得 GPS 定位</p>
-            <p id="location-alert-desc" class="text-xs text-amber-800/90 mt-0.5 leading-relaxed">請允許定位權限，或點擊下方按鈕手動輸入地點，立即體驗 AI 隨身導遊。</p>
-            <p class="text-[11px] text-amber-700/90 mt-1.5 leading-relaxed bg-amber-100/60 px-2.5 py-1.5 rounded-lg">
-              小提示：若在預覽視窗或本機直接開啟檔案（file://），瀏覽器基於安全限制會封鎖 GPS。你仍可手動輸入任何地址、地標或選擇下方快速地點使用。
-            </p>
-            <button id="btn-alert-manual" type="button" class="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amberWarm text-white text-xs font-semibold active:scale-95 transition-transform">
-              <i data-lucide="search" class="w-3.5 h-3.5"></i>
-              選擇或輸入地點
-            </button>
-          </div>
-        </div>
-
-        <!-- 狀態列：結果數量與重新整理 -->
-        <div id="explore-meta" class="hidden px-4 py-1.5 flex items-center justify-between text-xs text-inkLight">
-          <span id="explore-meta-text">為你精選 5 個附近地點</span>
-          <button id="btn-refresh-spots" type="button" class="inline-flex items-center gap-1 text-coral font-medium py-1 px-2 rounded-lg active:bg-coralSoft transition-colors">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            換一批
-          </button>
-        </div>
-
-        <!-- 載入中骨架屏 -->
-        <div id="spots-skeleton" class="hidden px-4 space-y-3.5 mt-1">
-          <div class="flex items-center gap-2 text-xs text-inkLight bg-white/80 border border-slateBorder rounded-xl px-3.5 py-2.5">
-            <i data-lucide="sparkles" class="w-4 h-4 text-coral animate-pulse"></i>
-            <span id="loading-tip-text">AI 導遊正在為你搜尋附近最值得一去的角落...</span>
-          </div>
-          <!-- 3 張骨架卡片 -->
-          <div class="bg-white rounded-3xl p-4 border border-slateBorder space-y-3">
-            <div class="flex justify-between items-center">
-              <div class="h-5 w-16 rounded-full skeleton"></div>
-              <div class="h-4 w-24 rounded-full skeleton"></div>
-            </div>
-            <div class="h-6 w-3/4 rounded-lg skeleton"></div>
-            <div class="h-4 w-1/2 rounded-lg skeleton"></div>
-            <div class="h-12 w-full rounded-xl skeleton"></div>
-            <div class="flex gap-2 pt-1">
-              <div class="h-10 flex-1 rounded-xl skeleton"></div>
-              <div class="h-10 w-24 rounded-xl skeleton"></div>
-            </div>
-          </div>
-          <div class="bg-white rounded-3xl p-4 border border-slateBorder space-y-3 opacity-80">
-            <div class="flex justify-between items-center">
-              <div class="h-5 w-16 rounded-full skeleton"></div>
-              <div class="h-4 w-24 rounded-full skeleton"></div>
-            </div>
-            <div class="h-6 w-2/3 rounded-lg skeleton"></div>
-            <div class="h-4 w-2/5 rounded-lg skeleton"></div>
-            <div class="h-12 w-full rounded-xl skeleton"></div>
-          </div>
-          <div class="bg-white rounded-3xl p-4 border border-slateBorder space-y-3 opacity-60">
-            <div class="h-5 w-20 rounded-full skeleton"></div>
-            <div class="h-6 w-4/5 rounded-lg skeleton"></div>
-            <div class="h-10 w-full rounded-xl skeleton"></div>
-          </div>
-        </div>
-
-        <!-- 景點卡片清單 -->
-        <div id="spots-list" class="px-4 space-y-3.5 mt-1">
-          <!-- 由 JS 動態渲染 -->
-        </div>
-
-        <!-- 錯誤 / 空狀態 -->
-        <div id="spots-error" class="hidden mx-4 mt-6 p-6 bg-white rounded-3xl border border-slateBorder text-center space-y-3">
-          <div class="w-12 h-12 rounded-2xl bg-coralSoft text-coral flex items-center justify-center mx-auto">
-            <i data-lucide="wifi-off" class="w-6 h-6"></i>
-          </div>
-          <h3 class="text-base font-bold text-ink">暫時無法取得景點資料</h3>
-          <p id="spots-error-msg" class="text-xs text-inkLight leading-relaxed">連線似乎有點不穩定，請稍後再試一次，或切換其他地點。</p>
-          <button id="btn-retry-spots" type="button" class="inline-flex items-center justify-center gap-1.5 h-11 px-5 rounded-xl bg-ink text-white text-sm font-semibold active:scale-95 transition-transform">
-            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-            重新載入
-          </button>
-        </div>
-
-        <!-- 頁面註腳 -->
-        <footer class="px-6 pt-8 pb-6 text-center">
-          <p class="text-[11px] text-muted leading-relaxed">
-            景點距離、座標與導覽介紹由 AI 即時生成，僅供旅遊參考。<br />
-            實際營業時間、門票與步行路線請以 Google Maps 現場資訊為準。
-          </p>
-        </footer>
-      </section>
-
-      <!-- ==================== 分頁 2：地圖 ==================== -->
-      <section id="tab-map" class="tab-view hidden absolute inset-0 flex flex-col">
-        <div id="leaflet-map" class="w-full h-full z-10"></div>
-
-        <!-- 地圖右上角：回到我的位置 -->
-        <button id="btn-map-center" type="button" aria-label="回到目前位置" class="absolute top-3 right-3 z-[400] w-11 h-11 rounded-xl bg-white text-ink border border-slateBorder shadow-float flex items-center justify-center active:scale-95 transition-transform">
-          <i data-lucide="crosshair" class="w-5 h-5 text-blue-600"></i>
-        </button>
-
-        <!-- 地圖底部浮動景點預覽卡片 -->
-        <div id="map-preview-card" class="hidden absolute left-3 right-3 bottom-24 z-[400] bg-white rounded-3xl p-4 shadow-float border border-slateBorder transition-all">
-          <button id="btn-close-map-card" type="button" aria-label="關閉預覽" class="absolute top-3 right-3 w-8 h-8 rounded-full bg-cream text-inkLight flex items-center justify-center">
-            <i data-lucide="x" class="w-4 h-4"></i>
-          </button>
-          <div class="flex items-center gap-2 pr-8">
-            <span id="map-card-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-coralSoft text-coral">分類</span>
-            <span id="map-card-dist" class="text-xs text-inkLight flex items-center gap-1">
-              <i data-lucide="footprints" class="w-3 h-3"></i>
-              <span>--</span>
-            </span>
-          </div>
-          <h3 id="map-card-title" class="text-base font-bold text-ink mt-1.5 pr-6 truncate">景點名稱</h3>
-          <p id="map-card-highlight" class="text-xs text-inkLight mt-1 line-clamp-2 leading-relaxed">一句話亮點</p>
-          <div class="flex items-center gap-2 mt-3.5">
-            <button id="btn-map-card-detail" type="button" class="flex-1 h-11 rounded-xl bg-ink text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
-              <i data-lucide="headphones" class="w-4 h-4"></i>
-              查看詳細導覽
-            </button>
-            <a id="btn-map-card-gmaps" href="#" target="_blank" rel="noopener noreferrer" class="h-11 px-4 rounded-xl bg-cream border border-slateBorder text-ink text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
-              <i data-lucide="navigation" class="w-4 h-4 text-coral"></i>
-              導航
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== 分頁 3：AI 導遊問答 ==================== -->
-      <section id="tab-chat" class="tab-view hidden absolute inset-0 flex flex-col bg-cream">
-        <!-- 對話訊息捲動區 -->
-        <div id="chat-messages" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-4 pb-4 space-y-3.5">
-          <!-- 歡迎訊息由 JS 動態加入 -->
-        </div>
-
-        <!-- 快速提問建議 -->
-        <div id="chat-suggestions" class="px-4 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <!-- 由 JS 動態渲染 -->
-        </div>
-
-        <!-- 底部輸入框區域（留出底部導覽列空間） -->
-        <div id="chat-input-wrap" class="px-3 pt-2 pb-[82px] bg-cream/95 backdrop-blur-md border-t border-slateBorder shrink-0">
-          <form id="chat-form" class="flex items-end gap-2 bg-white border border-slateBorder rounded-2xl p-1.5 shadow-card focus-within:border-coral transition-colors">
-            <textarea id="chat-input" rows="1" placeholder="問問 AI 導遊關於附近的一切..." class="flex-1 max-h-28 min-h-[40px] py-2 px-2.5 text-sm text-ink placeholder:text-muted bg-transparent resize-none focus:outline-none leading-snug"></textarea>
-            <button id="btn-chat-send" type="submit" aria-label="發送訊息" class="w-10 h-10 rounded-xl bg-coral text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform disabled:opacity-40 disabled:active:scale-100">
-              <i data-lucide="arrow-up" class="w-5 h-5"></i>
-            </button>
-          </form>
-        </div>
-      </section>
-
-    </main>
-
-    <!-- 浮動語音播放控制列（位於底部導覽列上方） -->
-    <div id="audio-bar" class="hidden absolute left-3 right-3 bottom-[76px] z-30 bg-ink text-white rounded-2xl px-3.5 py-2.5 shadow-float flex items-center gap-3 border border-slate-700/80">
-      <!-- 音波指示 -->
-      <div id="audio-eq" class="flex items-end gap-[2px] h-4 w-4 justify-center shrink-0">
-        <span class="eq-bar"></span>
-        <span class="eq-bar"></span>
-        <span class="eq-bar"></span>
-      </div>
-      <!-- 正在朗讀資訊 -->
-      <div class="flex-1 min-w-0">
-        <p class="text-[10px] text-slate-300 font-medium tracking-wide">正在語音導覽</p>
-        <p id="audio-title" class="text-xs font-semibold text-white truncate">景點名稱</p>
-      </div>
-      <!-- 語速切換 -->
-      <button id="btn-audio-rate" type="button" class="h-8 px-2 rounded-lg bg-slate-800 text-xs font-semibold text-amber-300 border border-slate-700 active:scale-95 transition-transform shrink-0">1.0x</button>
-      <!-- 播放/暫停 -->
-      <button id="btn-audio-toggle" type="button" aria-label="播放或暫停" class="w-9 h-9 rounded-full bg-coral text-white flex items-center justify-center active:scale-95 transition-transform shrink-0">
-        <i id="icon-audio-toggle" data-lucide="pause" class="w-4 h-4"></i>
-      </button>
-      <!-- 停止 -->
-      <button id="btn-audio-stop" type="button" aria-label="停止播放" class="w-8 h-8 rounded-full text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition-transform shrink-0">
-        <i data-lucide="x" class="w-4 h-4"></i>
-      </button>
-    </div>
-
-    <!-- 底部固定三標籤導覽列 -->
-    <nav class="absolute bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slateBorder px-4 pt-2 pb-safe flex items-center justify-around">
-      <button type="button" data-tab="explore" class="nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1 text-coral transition-colors">
-        <i data-lucide="compass" class="w-5 h-5"></i>
-        <span class="text-[11px] font-semibold">探索</span>
-      </button>
-      <button type="button" data-tab="map" class="nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1 text-muted transition-colors">
-        <i data-lucide="map" class="w-5 h-5"></i>
-        <span class="text-[11px] font-medium">地圖</span>
-      </button>
-      <button type="button" data-tab="chat" class="nav-btn flex-1 flex flex-col items-center justify-center gap-1 py-1 text-muted transition-colors">
-        <i data-lucide="message-circle-heart" class="w-5 h-5"></i>
-        <span class="text-[11px] font-medium">AI 導遊</span>
-      </button>
-    </nav>
-
-    <!-- ==================== 底部抽屜：景點詳細導覽 ==================== -->
-    <div id="spot-sheet" class="hidden absolute inset-0 z-50 flex flex-col justify-end">
-      <!-- 背景遮罩 -->
-      <div id="spot-sheet-backdrop" class="sheet-backdrop absolute inset-0 bg-slate-900/45 opacity-0"></div>
-      <!-- 抽屜主體 -->
-      <div id="spot-sheet-panel" class="sheet-panel relative bg-white rounded-t-[28px] max-h-[86dvh] flex flex-col shadow-sheet translate-y-full">
-        <!-- 拖曳把手 -->
-        <div class="pt-3 pb-2 flex justify-center shrink-0">
-          <div class="w-10 h-1.5 rounded-full bg-slate-200"></div>
-        </div>
-        <!-- 關閉按鈕 -->
-        <button id="btn-close-sheet" type="button" aria-label="關閉視窗" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-cream text-inkLight flex items-center justify-center active:scale-95 transition-transform">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-
-        <!-- 可捲動內容 -->
-        <div class="flex-1 overflow-y-auto no-scrollbar px-5 pb-4">
-          <div class="flex items-center gap-2 flex-wrap pr-10">
-            <span id="sheet-category" class="px-3 py-1 rounded-full text-xs font-semibold bg-coralSoft text-coral">分類</span>
-            <span id="sheet-distance" class="text-xs font-medium text-inkLight flex items-center gap-1">
-              <i data-lucide="footprints" class="w-3.5 h-3.5 text-coral"></i>
-              <span>--</span>
-            </span>
-            <span id="sheet-duration" class="text-xs font-medium text-inkLight flex items-center gap-1">
-              <i data-lucide="clock" class="w-3.5 h-3.5 text-muted"></i>
-              <span>--</span>
-            </span>
-          </div>
-
-          <h2 id="sheet-name" class="text-2xl font-bold text-ink mt-2.5 leading-snug">景點名稱</h2>
-          <p id="sheet-local-name" class="text-sm text-muted mt-0.5">當地原名</p>
-
-          <!-- 一句話亮點 -->
-          <div class="mt-4 p-3.5 rounded-2xl bg-coralSoft/70 border border-coral/15">
-            <p id="sheet-highlight" class="text-sm font-medium text-ink leading-relaxed">一句話亮點</p>
-          </div>
-
-          <!-- 語音導覽大按鈕 -->
-          <button id="btn-sheet-speak" type="button" class="mt-4 w-full h-12 rounded-2xl bg-coral hover:bg-coralDark text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-soft active:scale-[0.98] transition-all">
-            <i id="icon-sheet-speak" data-lucide="volume-2" class="w-5 h-5"></i>
-            <span id="text-sheet-speak">播放 AI 語音導覽</span>
-          </button>
-
-          <!-- 導遊解說稿 -->
-          <div class="mt-5">
-            <h3 class="text-xs font-bold tracking-wider text-muted uppercase flex items-center gap-1.5 mb-2">
-              <i data-lucide="book-open" class="w-3.5 h-3.5 text-coral"></i>
-              隨身導遊解說
-            </h3>
-            <p id="sheet-guide" class="text-[15px] text-inkLight leading-[1.8] whitespace-pre-line">解說內容</p>
-          </div>
-
-          <!-- 在地小貼士 -->
-          <div id="sheet-tip-box" class="mt-5 p-4 rounded-2xl bg-cream border border-slateBorder">
-            <h4 class="text-xs font-bold text-ink flex items-center gap-1.5 mb-1">
-              <i data-lucide="lightbulb" class="w-4 h-4 text-amberWarm"></i>
-              導遊小貼士
-            </h4>
-            <p id="sheet-tip" class="text-xs text-inkLight leading-relaxed">小貼士內容</p>
-          </div>
-        </div>
-
-        <!-- 底部固定操作列 -->
-        <div class="px-5 pt-3 pb-safe border-t border-slateBorder bg-white flex items-center gap-2.5 shrink-0">
-          <button id="btn-sheet-ask-ai" type="button" class="flex-1 h-12 rounded-2xl bg-cream border border-slateBorder text-ink text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
-            <i data-lucide="sparkles" class="w-4 h-4 text-coral"></i>
-            問 AI 關於這裡
-          </button>
-          <a id="btn-sheet-gmaps" href="#" target="_blank" rel="noopener noreferrer" class="flex-1 h-12 rounded-2xl bg-ink text-white text-sm font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
-            <i data-lucide="navigation" class="w-4 h-4"></i>
-            Google Maps 導航
-          </a>
-        </div>
-      </div>
-    </div>
-
-    <!-- ==================== 彈窗：手動輸入與切換地點 ==================== -->
-    <div id="location-modal" class="hidden absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div id="location-modal-backdrop" class="sheet-backdrop absolute inset-0 bg-slate-900/45 opacity-0"></div>
-      <div id="location-modal-panel" class="sheet-panel relative w-full bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-safe shadow-sheet translate-y-full sm:translate-y-0">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-lg font-bold text-ink">切換所在地點</h3>
-          <button id="btn-close-location" type="button" aria-label="關閉" class="w-9 h-9 rounded-full bg-cream text-inkLight flex items-center justify-center">
-            <i data-lucide="x" class="w-5 h-5"></i>
-          </button>
-        </div>
-
-        <!-- 手動輸入表單 -->
-        <form id="location-form" class="flex gap-2">
-          <div class="relative flex-1">
-            <i data-lucide="search" class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-            <input id="location-input" type="text" placeholder="輸入地名、車站或地址（如：京都清水寺）" class="w-full h-12 pl-10 pr-3 rounded-2xl bg-cream border border-slateBorder text-sm text-ink placeholder:text-muted focus:outline-none focus:border-coral transition-colors" />
-          </div>
-          <button type="submit" class="h-12 px-5 rounded-2xl bg-ink text-white text-sm font-semibold active:scale-95 transition-transform shrink-0">前往</button>
-        </form>
-
-        <!-- 快速測試地點 -->
-        <div class="mt-5">
-          <p class="text-xs font-semibold text-muted mb-2.5">快速體驗熱門地點</p>
-          <div class="grid grid-cols-2 gap-2.5">
-            <button type="button" class="preset-loc-btn h-12 px-3 rounded-2xl bg-cream border border-slateBorder text-left flex items-center gap-2.5 hover:border-coral active:scale-[0.98] transition-all" data-name="大阪難波" data-lat="34.6659" data-lng="135.5013">
-              <span class="text-lg">🐙</span>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-ink truncate">大阪難波</p>
-                <p class="text-[10px] text-muted truncate">日本大阪府</p>
-              </div>
-            </button>
-            <button type="button" class="preset-loc-btn h-12 px-3 rounded-2xl bg-cream border border-slateBorder text-left flex items-center gap-2.5 hover:border-coral active:scale-[0.98] transition-all" data-name="東京新宿" data-lat="35.6896" data-lng="139.7006">
-              <span class="text-lg">🏙️</span>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-ink truncate">東京新宿</p>
-                <p class="text-[10px] text-muted truncate">日本東京都</p>
-              </div>
-            </button>
-            <button type="button" class="preset-loc-btn h-12 px-3 rounded-2xl bg-cream border border-slateBorder text-left flex items-center gap-2.5 hover:border-coral active:scale-[0.98] transition-all" data-name="東京淺草" data-lat="35.7148" data-lng="139.7967">
-              <span class="text-lg">🏮</span>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-ink truncate">東京淺草</p>
-                <p class="text-[10px] text-muted truncate">日本東京都</p>
-              </div>
-            </button>
-            <button type="button" class="preset-loc-btn h-12 px-3 rounded-2xl bg-cream border border-slateBorder text-left flex items-center gap-2.5 hover:border-coral active:scale-[0.98] transition-all" data-name="台北信義區" data-lat="25.0330" data-lng="121.5654">
-              <span class="text-lg">🧋</span>
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-ink truncate">台北信義區</p>
-                <p class="text-[10px] text-muted truncate">台灣台北市</p>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        <!-- 使用目前 GPS -->
-        <button id="btn-modal-gps" type="button" class="mt-4 w-full h-12 rounded-2xl bg-coralSoft text-coral text-sm font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
-          <i data-lucide="locate-fixed" class="w-4 h-4"></i>
-          使用我的目前 GPS 位置
-        </button>
-      </div>
-    </div>
-
-    <!-- 輕量提示 Toast -->
-    <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-20 left-1/2 -translate-x-1/2 z-[60] bg-ink/90 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-float whitespace-nowrap">
-      提示訊息
-    </div>
-
-  </div>
-
-  <!-- ==================== 應用程式邏輯 ==================== -->
-  <script>
-    /**
-     * AI 隨身導遊應用程式
-     * 使用 Gemini 3 Flash API 提供附近景點推薦與即時對話，
-     * 整合 Leaflet 地圖、Nominatim 反向地理編碼與 Web Speech API 語音導覽。
-     */
-
-    // ==========================================
-    // 1. 常數與全域狀態
-    // ==========================================
-    const API_KEY = ""; // 執行環境會自動注入 API Key，請保留空字串
-    const GEMINI_MODEL = "gemini-3-flash-preview";
-    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${API_KEY}`;
-
-    const CATEGORIES = [
-      { id: '全部', label: '全部', icon: 'sparkles' },
-      { id: '在地美食', label: '在地美食', icon: 'utensils' },
-      { id: '歷史古蹟', label: '歷史古蹟', icon: 'landmark' },
-      { id: '購物逛街', label: '購物逛街', icon: 'shopping-bag' },
-      { id: '咖啡甜點', label: '咖啡甜點', icon: 'coffee' },
-      { id: '自然公園', label: '自然公園', icon: 'trees' },
-      { id: '私房秘境', label: '私房秘境', icon: 'compass' },
-      { id: '夜景打卡', label: '夜景打卡', icon: 'moon' },
-    ];
-
-    const QUICK_QUESTIONS = [
-      '推薦附近適合雨天的景點',
-      '規劃 2 小時散步路線',
-      '這裡附近有什麼必吃美食？',
-      '有什麼有趣的在地歷史故事？'
-    ];
-
-    const SPEECH_RATES = [0.9, 1.0, 1.25];
-
-    const state = {
-      activeTab: 'explore', // 'explore' | 'map' | 'chat'
-      location: {
-        name: '',
-        sub: '',
-        lat: null,
-        lng: null,
-      },
-      selectedCategories: ['全部'],
-      appliedCategories: ['全部'],
-      radius: '1公里',
-      spots: [],
-      selectedSpot: null,
-      isLoadingSpots: false,
-      // 聊天狀態
-      chatHistory: [], // { role: 'user' | 'model', text: string }
-      isSendingChat: false,
-      // 語音狀態
-      speech: {
-        isPlaying: false,
-        isPaused: false,
-        spotId: null,
-        spotName: '',
-        text: '',
-        rateIndex: 1, // 預設 1.0x
-        utterance: null,
-        voices: [],
-      },
-      // 地圖狀態
-      map: null,
-      userMarker: null,
-      spotMarkers: [],
-      activeMarkerIndex: null,
-    };
-
-    // ==========================================
-    // 2. DOM 元素參照
-    // ==========================================
-    const el = {
-      headerLocName: document.getElementById('header-location-name'),
-      headerLocSub: document.getElementById('header-location-sub'),
-      btnOpenLocation: document.getElementById('btn-open-location'),
-      btnRelocate: document.getElementById('btn-relocate'),
-      iconRelocate: document.getElementById('icon-relocate'),
-      categoryBar: document.getElementById('category-bar'),
-      categoryActionBar: document.getElementById('category-action-bar'),
-      categoryHintText: document.getElementById('category-hint-text'),
-      btnApplyCategories: document.getElementById('btn-apply-categories'),
-      btnApplyCategoriesText: document.getElementById('btn-apply-categories-text'),
-      radiusBtns: document.querySelectorAll('.radius-btn'),
-      locationAlert: document.getElementById('location-alert'),
-      locationAlertTitle: document.getElementById('location-alert-title'),
-      locationAlertDesc: document.getElementById('location-alert-desc'),
-      btnAlertManual: document.getElementById('btn-alert-manual'),
-      exploreMeta: document.getElementById('explore-meta'),
-      exploreMetaText: document.getElementById('explore-meta-text'),
-      btnRefreshSpots: document.getElementById('btn-refresh-spots'),
-      spotsSkeleton: document.getElementById('spots-skeleton'),
-      loadingTipText: document.getElementById('loading-tip-text'),
-      spotsList: document.getElementById('spots-list'),
-      spotsError: document.getElementById('spots-error'),
-      spotsErrorMsg: document.getElementById('spots-error-msg'),
-      btnRetrySpots: document.getElementById('btn-retry-spots'),
-      // 分頁
-      navBtns: document.querySelectorAll('.nav-btn'),
-      tabViews: {
-        explore: document.getElementById('tab-explore'),
-        map: document.getElementById('tab-map'),
-        chat: document.getElementById('tab-chat'),
-      },
-      // 地圖
-      btnMapCenter: document.getElementById('btn-map-center'),
-      mapPreviewCard: document.getElementById('map-preview-card'),
-      btnCloseMapCard: document.getElementById('btn-close-map-card'),
-      mapCardBadge: document.getElementById('map-card-badge'),
-      mapCardDist: document.getElementById('map-card-dist'),
-      mapCardTitle: document.getElementById('map-card-title'),
-      mapCardHighlight: document.getElementById('map-card-highlight'),
-      btnMapCardDetail: document.getElementById('btn-map-card-detail'),
-      btnMapCardGmaps: document.getElementById('btn-map-card-gmaps'),
-      // 聊天
-      chatMessages: document.getElementById('chat-messages'),
-      chatSuggestions: document.getElementById('chat-suggestions'),
-      chatForm: document.getElementById('chat-form'),
-      chatInput: document.getElementById('chat-input'),
-      btnChatSend: document.getElementById('btn-chat-send'),
-      chatInputWrap: document.getElementById('chat-input-wrap'),
-      // 語音列
-      audioBar: document.getElementById('audio-bar'),
-      audioEq: document.getElementById('audio-eq'),
-      audioTitle: document.getElementById('audio-title'),
-      btnAudioRate: document.getElementById('btn-audio-rate'),
-      btnAudioToggle: document.getElementById('btn-audio-toggle'),
-      iconAudioToggle: document.getElementById('icon-audio-toggle'),
-      btnAudioStop: document.getElementById('btn-audio-stop'),
-      // 底部抽屜
-      spotSheet: document.getElementById('spot-sheet'),
-      spotSheetBackdrop: document.getElementById('spot-sheet-backdrop'),
-      spotSheetPanel: document.getElementById('spot-sheet-panel'),
-      btnCloseSheet: document.getElementById('btn-close-sheet'),
-      sheetCategory: document.getElementById('sheet-category'),
-      sheetDistance: document.getElementById('sheet-distance'),
-      sheetDuration: document.getElementById('sheet-duration'),
-      sheetName: document.getElementById('sheet-name'),
-      sheetLocalName: document.getElementById('sheet-local-name'),
-      sheetHighlight: document.getElementById('sheet-highlight'),
-      btnSheetSpeak: document.getElementById('btn-sheet-speak'),
-      iconSheetSpeak: document.getElementById('icon-sheet-speak'),
-      textSheetSpeak: document.getElementById('text-sheet-speak'),
-      sheetGuide: document.getElementById('sheet-guide'),
-      sheetTipBox: document.getElementById('sheet-tip-box'),
-      sheetTip: document.getElementById('sheet-tip'),
-      btnSheetAskAi: document.getElementById('btn-sheet-ask-ai'),
-      btnSheetGmaps: document.getElementById('btn-sheet-gmaps'),
-      // 地點彈窗
-      locationModal: document.getElementById('location-modal'),
-      locationModalBackdrop: document.getElementById('location-modal-backdrop'),
-      locationModalPanel: document.getElementById('location-modal-panel'),
-      btnCloseLocation: document.getElementById('btn-close-location'),
-      locationForm: document.getElementById('location-form'),
-      locationInput: document.getElementById('location-input'),
-      presetLocBtns: document.querySelectorAll('.preset-loc-btn'),
-      btnModalGps: document.getElementById('btn-modal-gps'),
-      // Toast
-      toast: document.getElementById('toast'),
-    };
-
-    // ==========================================
-    // 3. 工具函式
-    // ==========================================
-
-    /** 顯示短暫提示訊息 */
-    let toastTimer = null;
-    function showToast(message) {
-      el.toast.textContent = message;
-      el.toast.classList.remove('opacity-0');
-      el.toast.classList.add('opacity-100');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        el.toast.classList.remove('opacity-100');
-        el.toast.classList.add('opacity-0');
-      }, 2400);
-    }
-
-    /** 簡易 HTML 跳脫 */
-    function escapeHtml(str = '') {
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-    /** 檢查複選分類是否有尚未套用的變更 */
-    function hasPendingCategoryChanges() {
-      const a = [...state.selectedCategories].sort();
-      const b = [...state.appliedCategories].sort();
-      return a.length !== b.length || a.some((val, idx) => val !== b[idx]);
-    }
-
-    /** 判斷景點是否符合目前選取的複選分類 */
-    function isSpotMatchingSelection(spot) {
-      if (state.selectedCategories.includes('全部')) return true;
-      const spotCat = (spot.category || '').trim();
-      return state.selectedCategories.some(sel => spotCat.includes(sel) || sel.includes(spotCat));
-    }
-
-    /** 呼叫 Gemini API（含指數退避重試機制） */
-    async function callGeminiWithRetry(payload, maxRetries = 3) {
-      let delay = 1000;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        try {
-          const response = await fetch(GEMINI_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-
-          if (!response.ok) {
-            if (response.status === 429 || response.status >= 500) {
-              throw new Error(`HTTP_${response.status}`);
-            }
-            const errText = await response.text();
-            throw new Error(`API 錯誤 (${response.status}): ${errText}`);
-          }
-
-          return await response.json();
-        } catch (err) {
-          if (attempt === maxRetries) {
-            throw err;
-          }
-          await new Promise((res) => setTimeout(res, delay));
-          delay *= 2;
-        }
-      }
-    }
-
-    // ==========================================
-    // 4. 定位與地理編碼
-    // ==========================================
-
-    /** 更新頂部位置顯示 */
-    function updateHeaderLocation(name, sub) {
-      el.headerLocName.textContent = name || '尚未選擇地點';
-      el.headerLocSub.textContent = sub || '點擊手動輸入或切換地點';
-    }
-
-    /** 觸發瀏覽器 HTML5 定位 */
-    function requestGPSLocation() {
-      el.iconRelocate.classList.add('animate-spin');
-      updateHeaderLocation('正在取得定位...', '請稍候');
-      el.locationAlert.classList.add('hidden');
-
-      if (!navigator.geolocation) {
-        el.iconRelocate.classList.remove('animate-spin');
-        handleLocationFallback('此瀏覽器不支援 GPS 定位', '請點擊下方按鈕手動輸入地點，立即開始探索。');
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          el.iconRelocate.classList.remove('animate-spin');
-          const lat = Number(pos.coords.latitude.toFixed(5));
-          const lng = Number(pos.coords.longitude.toFixed(5));
-          await resolveCoordinates(lat, lng);
-        },
-        (err) => {
-          el.iconRelocate.classList.remove('animate-spin');
-          let title = '無法自動取得 GPS 定位';
-          let desc = '請允許定位權限，或點擊下方按鈕手動輸入地點，立即體驗 AI 隨身導遊。';
-          if (err.code === 1) {
-            title = '定位權限未開啟';
-            desc = '你可以手動輸入想去的地點，或直接點選內建的熱門城市快速體驗！';
-          }
-          handleLocationFallback(title, desc);
-        },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
-      );
-    }
-
-    /** 定位失敗時顯示友善提示 */
-    function handleLocationFallback(title, desc) {
-      if (!state.location.name) {
-        updateHeaderLocation('請選擇探索地點', '點擊此處輸入地名');
-      }
-      el.locationAlertTitle.textContent = title;
-      el.locationAlertDesc.textContent = desc;
-      el.locationAlert.classList.remove('hidden');
-    }
-
-    /** 反向地理編碼（優先 Nominatim，失敗則交由 Gemini 辨識） */
-    async function resolveCoordinates(lat, lng) {
-      let resolvedName = '';
-      const coordText = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-
-      try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=zh-TW`,
-          { headers: { 'Accept': 'application/json' } }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const addr = data.address || {};
-          const parts = [
-            addr.city || addr.town || addr.county || addr.state,
-            addr.suburb || addr.neighbourhood || addr.quarter || addr.district
-          ].filter(Boolean);
-          resolvedName = parts.join(' ') || data.display_name?.split(',')[0] || '';
-        }
-      } catch (_) {
-        // Nominatim 被阻擋或失敗，稍後交由 Gemini 辨識
-      }
-
-      if (!resolvedName) {
-        resolvedName = `目前座標附近`;
-      }
-
-      setLocationAndFetch(resolvedName, coordText, lat, lng, true);
-    }
-
-    /** 設定目前位置並載入附近景點 */
-    async function setLocationAndFetch(name, sub, lat = null, lng = null, forceRefresh = false) {
-      state.location = { name, sub, lat, lng };
-      el.locationAlert.classList.add('hidden');
-      updateHeaderLocation(name, sub || (lat && lng ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : 'AI 智慧定位'));
-      resetChatWelcome();
-      await fetchNearbySpots(forceRefresh);
-    }
-
-    // ==========================================
-    // 5. Gemini API：附近景點推薦
-    // ==========================================
-
-    async function fetchNearbySpots(isRefresh = false) {
-      if (!state.location.name && state.location.lat === null) return;
-      if (state.isLoadingSpots) return;
-
-      state.isLoadingSpots = true;
-      state.appliedCategories = [...state.selectedCategories];
-      updateCategoryActionBar();
-      el.spotsError.classList.add('hidden');
-      el.spotsList.innerHTML = '';
-      el.exploreMeta.classList.add('hidden');
-      el.spotsSkeleton.classList.remove('hidden');
-
-      const isAllCategories = state.appliedCategories.includes('全部');
-      const categoryLabelText = isAllCategories ? '全部' : state.appliedCategories.join('、');
-
-      const tips = [
-        `AI 導遊正在探索「${state.location.name}」${state.radius}內的${isAllCategories ? '好去處' : categoryLabelText}...`,
-        '正在挑選在地人也推薦的精彩角落與美食...',
-        '正在為你撰寫生動好聽的隨身導覽解說稿...'
-      ];
-      let tipIdx = 0;
-      el.loadingTipText.textContent = tips[0];
-      const tipTimer = setInterval(() => {
-        tipIdx = (tipIdx + 1) % tips.length;
-        el.loadingTipText.textContent = tips[tipIdx];
-      }, 2200);
-
-      const coordInfo = state.location.lat !== null
-        ? `（經緯度：${state.location.lat}, ${state.location.lng}）`
-        : '（無精確經緯度，請依據地名推算中心經緯度）';
-
-      const excludeText = isRefresh && state.spots.length > 0
-        ? `請盡量避開以下剛推薦過的地點，換一批新的推薦：${state.spots.map(s => s.name).join('、')}。`
-        : '';
-
-      const prompt = `你是一位親切、專業、熱愛深度旅遊的繁體中文 AI 隨身導遊。
-使用者目前位於：${state.location.name}${coordInfo}。
-請推薦 5 個「真實存在」且位於該地點「${state.radius}」範圍內的推薦地點。
-篩選分類（可複選）：${categoryLabelText}（${isAllCategories ? '請多元涵蓋在地美食、歷史古蹟、購物逛街、咖啡甜點、自然公園、私房秘境、夜景打卡' : '請確保推薦結果均衡涵蓋使用者勾選的這些分類'}）。
-${excludeText}
-
-請同時辨識使用者目前所在位置的簡短中文地名（例如：大阪 難波周邊）以及其大約經緯度（centerLat, centerLng）。
-每個景點的 guide（AI 導遊解說稿）請寫得生動、口語化、有畫面感，適合旅人邊走邊聽，約 150 至 200 字，不要使用條列符號或 Markdown 語法。`;
-
-      const payload = {
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'OBJECT',
-            properties: {
-              resolvedLocationName: { type: 'STRING', description: '簡短的繁體中文地名，例如：大阪 難波' },
-              centerLat: { type: 'NUMBER', description: '使用者所在地的大約緯度' },
-              centerLng: { type: 'NUMBER', description: '使用者所在地的大約經度' },
-              spots: {
-                type: 'ARRAY',
-                items: {
-                  type: 'OBJECT',
-                  properties: {
-                    name: { type: 'STRING', description: '景點繁體中文名稱' },
-                    localName: { type: 'STRING', description: '當地原名（若在台灣可填英文或留空）' },
-                    category: { type: 'STRING', description: '分類標籤（請從以下挑選最符合的一項：在地美食、歷史古蹟、購物逛街、咖啡甜點、自然公園、私房秘境、夜景打卡）' },
-                    distance: { type: 'STRING', description: '預估距離（如：約 350 公尺）' },
-                    walkTime: { type: 'STRING', description: '預估步行時間（如：步行 5 分鐘）' },
-                    highlight: { type: 'STRING', description: '一句話吸引人的亮點（25字以內）' },
-                    guide: { type: 'STRING', description: '生動口語化的 AI 導遊解說稿，150-200 字，適合語音朗讀' },
-                    duration: { type: 'STRING', description: '建議停留時間（如：30-45 分鐘）' },
-                    tip: { type: 'STRING', description: '實用的旅遊小貼士（如最佳拍照時間、必點品項或交通提醒）' },
-                    lat: { type: 'NUMBER', description: '景點大約緯度' },
-                    lng: { type: 'NUMBER', description: '景點大約經度' },
-                  },
-                  required: ['name', 'localName', 'category', 'distance', 'walkTime', 'highlight', 'guide', 'duration', 'tip', 'lat', 'lng']
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI 隨身導遊 | 您的智慧旅遊夥伴</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Leaflet.js CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Tailwind 自訂設定 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                            900: '#134e4a',
+                        }
+                    }
                 }
-              }
-            },
-            required: ['resolvedLocationName', 'centerLat', 'centerLng', 'spots']
-          }
+            }
         }
-      };
+    </script>
 
-      try {
-        const result = await callGeminiWithRetry(payload);
-        const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawText) throw new Error('AI 未回傳有效內容');
-
-        const data = JSON.parse(rawText);
-
-        // 若原本沒有精確地名或座標，更新為 Gemini 辨識的結果
-        if (data.resolvedLocationName && (state.location.name === '目前座標附近' || !state.location.lat)) {
-          state.location.name = data.resolvedLocationName;
+    <style>
+        /* 隱藏捲軸但保留滾動功能 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
         }
-        if (state.location.lat === null && typeof data.centerLat === 'number') {
-          state.location.lat = data.centerLat;
-          state.location.lng = data.centerLng;
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
         }
-        const subText = state.location.lat !== null
-          ? `${state.location.lat.toFixed(4)}, ${state.location.lng.toFixed(4)}`
-          : '點擊切換地點';
-        updateHeaderLocation(state.location.name, subText);
 
-        state.spots = (data.spots || []).map((s, idx) => ({ ...s, id: `spot-${Date.now()}-${idx}` }));
-        renderSpots();
-        updateMapMarkers();
-        resetChatWelcome();
-      } catch (err) {
-        console.error(err);
-        el.spotsErrorMsg.textContent = '無法載入附近景點，請檢查網路連線或稍後再試一次。';
-        el.spotsError.classList.remove('hidden');
-      } finally {
-        clearInterval(tipTimer);
-        state.isLoadingSpots = false;
-        el.spotsSkeleton.classList.add('hidden');
-      }
-    }
-
-    /** 渲染景點卡片清單 */
-    function renderSpots() {
-      el.spotsList.innerHTML = '';
-
-      if (state.spots.length === 0) {
-        el.spotsErrorMsg.textContent = '這個範圍內暫時找不到符合條件的地點，試試看放寬搜尋半徑吧！';
-        el.spotsError.classList.remove('hidden');
-        return;
-      }
-
-      const pending = hasPendingCategoryChanges();
-      const isAll = state.selectedCategories.includes('全部');
-      let displaySpots = [...state.spots];
-      let matchedCount = 0;
-
-      if (!isAll) {
-        const matched = displaySpots.filter(isSpotMatchingSelection);
-        const unmatched = displaySpots.filter(s => !isSpotMatchingSelection(s));
-        matchedCount = matched.length;
-        if (pending && matchedCount > 0) {
-          displaySpots = [...matched, ...unmatched];
+        /* Leaflet 地圖層級調整 */
+        .leaflet-container {
+            z-index: 1;
+            font-family: 'Noto Sans TC', sans-serif;
         }
-      }
 
-      if (pending && !isAll && matchedCount > 0) {
-        el.exploreMetaText.textContent = `現有結果有 ${matchedCount} 個符合，點擊上方按鈕載入更多`;
-      } else {
-        const appliedText = state.appliedCategories.includes('全部') ? '' : `（${state.appliedCategories.join('、')}）`;
-        el.exploreMetaText.textContent = `在 ${state.radius} 內精選 ${state.spots.length} 個地點${appliedText}`;
-      }
-      el.exploreMeta.classList.remove('hidden');
+        /* 使用者定位藍點脈衝動畫 */
+        .user-location-marker {
+            width: 18px;
+            height: 18px;
+            background-color: #2563eb;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 12px rgba(37, 99, 235, 0.7);
+            position: relative;
+        }
+        .user-location-marker.simulated {
+            background-color: #9333ea;
+            box-shadow: 0 0 12px rgba(147, 51, 234, 0.75);
+        }
+        .user-location-marker::after {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            right: -10px;
+            bottom: -10px;
+            border-radius: 50%;
+            background-color: rgba(37, 99, 235, 0.28);
+            animation: pulse-ring 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .user-location-marker.simulated::after {
+            background-color: rgba(147, 51, 234, 0.3);
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.5); opacity: 1; }
+            100% { transform: scale(2.4); opacity: 0; }
+        }
 
-      displaySpots.forEach((spot) => {
-        const originalIndex = state.spots.findIndex(s => s.id === spot.id);
-        const isMatched = !isAll && isSpotMatchingSelection(spot);
-        const card = document.createElement('article');
-        const highlightClass = pending && !isAll && matchedCount > 0
-          ? (isMatched ? 'ring-2 ring-coral/40 border-coral/60' : 'opacity-50 border-slateBorder')
-          : 'border-slateBorder';
-        card.className = `bg-white rounded-3xl p-4 border shadow-card active:scale-[0.99] transition-all cursor-pointer ${highlightClass}`;
-        card.innerHTML = `
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-6 h-6 rounded-full ${isMatched && pending ? 'bg-coral' : 'bg-ink'} text-white text-xs font-bold flex items-center justify-center shrink-0">${originalIndex + 1}</span>
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-coralSoft text-coral truncate">${escapeHtml(spot.category)}</span>
+        /* 自訂景點圖釘（依狀態區分樣式） */
+        .custom-poi-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            border-radius: 50% 50% 50% 0;
+            transform: rotate(-45deg);
+            border: 2.5px solid #ffffff;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+            transition: transform 0.2s ease, background-color 0.3s ease;
+            position: relative;
+        }
+        .custom-poi-pin:hover {
+            transform: rotate(-45deg) scale(1.15);
+        }
+        .custom-poi-pin i.pin-icon {
+            transform: rotate(45deg);
+            color: #ffffff;
+            font-size: 13px;
+        }
+        /* 未播報：珊瑚紅 / 靛藍 */
+        .custom-poi-pin.state-unplayed {
+            background: linear-gradient(135deg, #f43f5e, #4f46e5);
+        }
+        /* 正在播報：動態脈衝翡翠綠 */
+        .custom-poi-pin.state-playing {
+            background: #10b981;
+            transform: rotate(-45deg) scale(1.22);
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+            animation: pin-emerald-pulse 1.5s infinite;
+        }
+        @keyframes pin-emerald-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.75); }
+            70% { box-shadow: 0 0 0 14px rgba(16, 185, 129, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        /* 已播報：柔和灰色附打勾 */
+        .custom-poi-pin.state-played {
+            background: #94a3b8;
+            opacity: 0.9;
+        }
+        .pin-check-badge {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            width: 15px;
+            height: 15px;
+            background: #0f766e;
+            color: #ffffff;
+            border: 1.5px solid #ffffff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transform: rotate(45deg);
+            font-size: 8px;
+        }
+
+        /* 跳動音波動畫（迷你播放器用） */
+        .wave-bar {
+            width: 3px;
+            border-radius: 9999px;
+            background-color: #34d399;
+            animation: sound-wave 0.9s ease-in-out infinite;
+        }
+        .wave-bar:nth-child(2) { animation-delay: 0.15s; }
+        .wave-bar:nth-child(3) { animation-delay: 0.3s; }
+        .wave-bar:nth-child(4) { animation-delay: 0.45s; }
+        .wave-paused .wave-bar {
+            animation-play-state: paused;
+            height: 4px !important;
+        }
+        @keyframes sound-wave {
+            0%, 100% { height: 5px; }
+            50% { height: 16px; }
+        }
+
+        /* Bottom Sheet 平滑過場 */
+        #bottom-sheet {
+            transition: height 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+            touch-action: none;
+        }
+        #bottom-sheet.dragging {
+            transition: none;
+        }
+
+        /* 詳情抽屜滑入動畫 */
+        #detail-sheet {
+            transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+        }
+
+        /* 骨架屏微光動畫 */
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .skeleton {
+            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-200 sm:bg-gradient-to-br sm:from-slate-800 sm:via-slate-900 sm:to-teal-950 flex items-center justify-center min-h-[100dvh] m-0 p-0 overflow-hidden select-none">
+
+    <!-- 手機應用程式外框容器 (手機滿版 / 桌面居中擬真機身) -->
+    <div id="app-container" class="relative w-full h-[100dvh] sm:w-[420px] sm:h-[88dvh] sm:max-h-[880px] bg-white sm:rounded-[2.5rem] sm:shadow-2xl sm:border-[8px] sm:border-slate-950 overflow-hidden flex flex-col">
+
+        <!-- 底層：滿版 Leaflet 互動地圖 -->
+        <div id="map" class="absolute inset-0 w-full h-full bg-slate-100"></div>
+
+        <!-- 頂部浮動列 -->
+        <header class="absolute top-0 left-0 right-0 z-20 p-3 pt-3.5 pointer-events-none flex flex-col gap-2">
+            <!-- 目前定位資訊與操作鈕 -->
+            <div class="bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-100 p-2.5 flex items-center justify-between gap-2 pointer-events-auto">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div id="loc-icon-box" class="w-9 h-9 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-location-dot text-lg"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="text-[10px] font-medium text-slate-400 flex items-center gap-1.5">
+                            <span id="loc-status-label">目前導覽位置</span>
+                            <span id="gps-badge" class="hidden inline-flex items-center gap-1 text-[9px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded-full">
+                                <span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>GPS 追蹤中
+                            </span>
+                            <span id="wakelock-badge" class="hidden inline-flex items-center gap-0.5 text-[9px] font-bold text-amber-600 bg-amber-50 px-1.5 py-0.2 rounded-full" title="螢幕常亮已開啟">
+                                <i class="fa-solid fa-sun text-[8px]"></i>常亮
+                            </span>
+                        </div>
+                        <h1 id="current-location-name" class="text-sm font-bold text-slate-800 truncate">正在取得定位...</h1>
+                    </div>
+                </div>
+                
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <!-- 自動追蹤鏡頭開關 -->
+                    <button id="btn-toggle-follow" title="自動追蹤鏡頭" class="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 border border-brand-200 active:scale-95 flex items-center justify-center transition">
+                        <i class="fa-solid fa-location-arrow text-xs"></i>
+                    </button>
+                    <!-- 搜尋框展開按鈕 -->
+                    <button id="btn-toggle-search" title="手動搜尋地點" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-600 flex items-center justify-center transition">
+                        <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                    </button>
+                    <!-- 預設地點選單按鈕 -->
+                    <button id="btn-toggle-presets" title="快速預設地點" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-600 flex items-center justify-center transition">
+                        <i class="fa-solid fa-map-pin text-xs"></i>
+                    </button>
+                    <!-- 重新定位按鈕 -->
+                    <button id="btn-relocate" title="回到目前 GPS 位置" class="w-8 h-8 rounded-xl bg-brand-600 hover:bg-brand-700 active:scale-95 text-white shadow-sm flex items-center justify-center transition">
+                        <i id="relocate-icon" class="fa-solid fa-crosshairs text-xs"></i>
+                    </button>
+                </div>
             </div>
-            <span class="text-xs font-medium text-inkLight flex items-center gap-1 shrink-0">
-              <i data-lucide="footprints" class="w-3.5 h-3.5 text-coral"></i>
-              ${escapeHtml(spot.distance)} · ${escapeHtml(spot.walkTime)}
-            </span>
-          </div>
 
-          <div class="mt-2.5">
-            <h2 class="text-lg font-bold text-ink leading-snug">${escapeHtml(spot.name)}</h2>
-            ${spot.localName ? `<p class="text-xs text-muted mt-0.5">${escapeHtml(spot.localName)}</p>` : ''}
-          </div>
-
-          <p class="mt-2 text-sm text-inkLight leading-relaxed">${escapeHtml(spot.highlight)}</p>
-
-          <div class="mt-3.5 pt-3 border-t border-slateBorder/70 flex items-center gap-2">
-            <button type="button" class="btn-card-speak flex-1 h-11 rounded-xl bg-coralSoft text-coral text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-transform">
-              <i data-lucide="headphones" class="w-4 h-4"></i>
-              聽導覽
-            </button>
-            <button type="button" class="btn-card-ask flex-1 h-11 rounded-xl bg-cream border border-slateBorder text-ink text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-transform">
-              <i data-lucide="sparkles" class="w-4 h-4 text-coral"></i>
-              問 AI
-            </button>
-            <a href="${getGoogleMapsUrl(spot)}" target="_blank" rel="noopener noreferrer" class="btn-card-gmaps h-11 px-3.5 rounded-xl bg-ink text-white text-xs font-semibold flex items-center justify-center gap-1 active:scale-95 transition-transform shrink-0">
-              <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
-              導航
-            </a>
-          </div>
-        `;
-
-        // 點擊卡片本體開啟詳細抽屜
-        card.addEventListener('click', (e) => {
-          if (e.target.closest('button') || e.target.closest('a')) return;
-          openSpotSheet(spot);
-        });
-
-        // 語音導覽按鈕
-        card.querySelector('.btn-card-speak').addEventListener('click', (e) => {
-          e.stopPropagation();
-          playSpotSpeech(spot);
-        });
-
-        // 問 AI 按鈕
-        card.querySelector('.btn-card-ask').addEventListener('click', (e) => {
-          e.stopPropagation();
-          askAiAboutSpot(spot);
-        });
-
-        el.spotsList.appendChild(card);
-      });
-
-      lucide.createIcons();
-    }
-
-    // ==========================================
-    // 6. 底部抽屜（Bottom Sheet）
-    // ==========================================
-
-    function openSpotSheet(spot) {
-      state.selectedSpot = spot;
-      el.sheetCategory.textContent = spot.category;
-      el.sheetDistance.querySelector('span').textContent = `${spot.distance} · ${spot.walkTime}`;
-      el.sheetDuration.querySelector('span').textContent = `建議停留 ${spot.duration}`;
-      el.sheetName.textContent = spot.name;
-      el.sheetLocalName.textContent = spot.localName || '';
-      el.sheetLocalName.classList.toggle('hidden', !spot.localName);
-      el.sheetHighlight.textContent = spot.highlight;
-      el.sheetGuide.textContent = spot.guide;
-
-      if (spot.tip) {
-        el.sheetTip.textContent = spot.tip;
-        el.sheetTipBox.classList.remove('hidden');
-      } else {
-        el.sheetTipBox.classList.add('hidden');
-      }
-
-      el.btnSheetGmaps.href = getGoogleMapsUrl(spot);
-      updateSheetSpeakButton();
-
-      el.spotSheet.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        el.spotSheetBackdrop.classList.remove('opacity-0');
-        el.spotSheetBackdrop.classList.add('opacity-100');
-        el.spotSheetPanel.classList.remove('translate-y-full');
-      });
-    }
-
-    function closeSpotSheet() {
-      el.spotSheetBackdrop.classList.remove('opacity-100');
-      el.spotSheetBackdrop.classList.add('opacity-0');
-      el.spotSheetPanel.classList.add('translate-y-full');
-      setTimeout(() => {
-        el.spotSheet.classList.add('hidden');
-      }, 300);
-    }
-
-    function updateSheetSpeakButton() {
-      if (!state.selectedSpot) return;
-      const isThisPlaying = state.speech.isPlaying && state.speech.spotId === state.selectedSpot.id && !state.speech.isPaused;
-      el.textSheetSpeak.textContent = isThisPlaying ? '暫停語音導覽' : '播放 AI 語音導覽';
-      el.iconSheetSpeak.setAttribute('data-lucide', isThisPlaying ? 'pause' : 'volume-2');
-      lucide.createIcons();
-    }
-
-    // ==========================================
-    // 7. 語音導覽（Web Speech API）
-    // ==========================================
-
-    function initSpeech() {
-      if (!('speechSynthesis' in window)) return;
-      const loadVoices = () => {
-        state.speech.voices = window.speechSynthesis.getVoices();
-      };
-      loadVoices();
-      window.speechSynthesis.onvoiceschanged = loadVoices;
-    }
-
-    function getPreferredVoice() {
-      const voices = state.speech.voices;
-      if (!voices.length) return null;
-      return (
-        voices.find(v => v.lang === 'zh-TW' && v.name.includes('Google')) ||
-        voices.find(v => v.lang === 'zh-TW') ||
-        voices.find(v => v.lang.startsWith('zh-Hant')) ||
-        voices.find(v => v.lang.startsWith('zh')) ||
-        null
-      );
-    }
-
-    function playSpotSpeech(spot) {
-      if (!('speechSynthesis' in window)) {
-        showToast('此瀏覽器不支援語音朗讀功能');
-        return;
-      }
-
-      // 若正在播放同一個景點，則切換暫停/繼續
-      if (state.speech.isPlaying && state.speech.spotId === spot.id) {
-        toggleSpeechPause();
-        return;
-      }
-
-      stopSpeech(false);
-
-      const textToRead = `${spot.name}。${spot.guide}`;
-      const utterance = new SpeechSynthesisUtterance(textToRead);
-      const voice = getPreferredVoice();
-      if (voice) utterance.voice = voice;
-      utterance.lang = 'zh-TW';
-      utterance.rate = SPEECH_RATES[state.speech.rateIndex];
-
-      utterance.onend = () => {
-        stopSpeech(false);
-      };
-      utterance.onerror = () => {
-        stopSpeech(false);
-      };
-
-      state.speech.isPlaying = true;
-      state.speech.isPaused = false;
-      state.speech.spotId = spot.id;
-      state.speech.spotName = spot.name;
-      state.speech.text = textToRead;
-      state.speech.utterance = utterance;
-
-      window.speechSynthesis.speak(utterance);
-      updateAudioBarUI();
-      updateSheetSpeakButton();
-    }
-
-    function toggleSpeechPause() {
-      if (!state.speech.isPlaying) return;
-      if (state.speech.isPaused) {
-        window.speechSynthesis.resume();
-        state.speech.isPaused = false;
-      } else {
-        window.speechSynthesis.pause();
-        state.speech.isPaused = true;
-      }
-      updateAudioBarUI();
-      updateSheetSpeakButton();
-    }
-
-    function stopSpeech(cancelApi = true) {
-      if (cancelApi && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      state.speech.isPlaying = false;
-      state.speech.isPaused = false;
-      state.speech.spotId = null;
-      state.speech.utterance = null;
-      updateAudioBarUI();
-      updateSheetSpeakButton();
-    }
-
-    function cycleSpeechRate() {
-      state.speech.rateIndex = (state.speech.rateIndex + 1) % SPEECH_RATES.length;
-      const newRate = SPEECH_RATES[state.speech.rateIndex];
-      el.btnAudioRate.textContent = `${newRate.toFixed(newRate === 1.25 ? 2 : 1)}x`;
-
-      // 若正在播放，重新以新語速朗讀
-      if (state.speech.isPlaying && state.speech.spotId) {
-        const currentSpot = state.spots.find(s => s.id === state.speech.spotId) || state.selectedSpot;
-        if (currentSpot) {
-          state.speech.isPlaying = false; // 避免觸發暫停切換
-          playSpotSpeech(currentSpot);
-        }
-      }
-    }
-
-    function updateAudioBarUI() {
-      if (state.speech.isPlaying) {
-        el.audioBar.classList.remove('hidden');
-        el.audioTitle.textContent = state.speech.spotName;
-        el.audioEq.classList.toggle('eq-paused', state.speech.isPaused);
-        el.iconAudioToggle.setAttribute('data-lucide', state.speech.isPaused ? 'play' : 'pause');
-        // 調整地圖卡片與聊天輸入框底部間距，避免被播放列遮擋
-        el.mapPreviewCard.style.bottom = '144px';
-        el.chatInputWrap.style.paddingBottom = '144px';
-        lucide.createIcons();
-      } else {
-        el.audioBar.classList.add('hidden');
-        el.mapPreviewCard.style.bottom = '';
-        el.chatInputWrap.style.paddingBottom = '';
-      }
-    }
-
-    // ==========================================
-    // 8. 互動地圖（Leaflet + OpenStreetMap）
-    // ==========================================
-
-    function initMap() {
-      if (state.map) return;
-      const defaultLat = state.location.lat || 34.6659;
-      const defaultLng = state.location.lng || 135.5013;
-
-      state.map = L.map('leaflet-map', {
-        zoomControl: true,
-        attributionControl: false
-      }).setView([defaultLat, defaultLng], 15);
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-      }).addTo(state.map);
-
-      // 點擊地圖空白處關閉預覽卡片
-      state.map.on('click', () => {
-        hideMapPreviewCard();
-      });
-
-      updateMapMarkers();
-    }
-
-    function updateMapMarkers() {
-      if (!state.map) return;
-
-      // 清除舊標記
-      if (state.userMarker) {
-        state.map.removeLayer(state.userMarker);
-        state.userMarker = null;
-      }
-      state.spotMarkers.forEach(m => state.map.removeLayer(m));
-      state.spotMarkers = [];
-      state.activeMarkerIndex = null;
-      hideMapPreviewCard();
-
-      const bounds = [];
-
-      // 使用者目前位置標記
-      if (state.location.lat !== null && state.location.lng !== null) {
-        const userIcon = L.divIcon({
-          className: '',
-          html: `<div class="user-pulse-marker"><div class="user-pulse-ring"></div><div class="user-pulse-dot"></div></div>`,
-          iconSize: [20, 20],
-          iconAnchor: [10, 10],
-        });
-        state.userMarker = L.marker([state.location.lat, state.location.lng], { icon: userIcon, zIndexOffset: 500 }).addTo(state.map);
-        bounds.push([state.location.lat, state.location.lng]);
-      }
-
-      // 推薦景點編號標記
-      state.spots.forEach((spot, index) => {
-        if (typeof spot.lat !== 'number' || typeof spot.lng !== 'number') return;
-
-        const pinIcon = L.divIcon({
-          className: '',
-          html: `<div class="spot-pin" id="map-pin-${index}"><span>${index + 1}</span></div>`,
-          iconSize: [34, 34],
-          iconAnchor: [17, 34],
-        });
-
-        const marker = L.marker([spot.lat, spot.lng], { icon: pinIcon }).addTo(state.map);
-        marker.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          showMapPreviewCard(spot, index);
-        });
-
-        state.spotMarkers.push(marker);
-        bounds.push([spot.lat, spot.lng]);
-      });
-
-      if (bounds.length > 0) {
-        state.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
-      }
-    }
-
-    function showMapPreviewCard(spot, index) {
-      // 更新標記高亮樣式
-      document.querySelectorAll('.spot-pin').forEach(p => p.classList.remove('active'));
-      const activePin = document.getElementById(`map-pin-${index}`);
-      if (activePin) activePin.classList.add('active');
-      state.activeMarkerIndex = index;
-
-      el.mapCardBadge.textContent = spot.category;
-      el.mapCardDist.querySelector('span').textContent = `${spot.distance} · ${spot.walkTime}`;
-      el.mapCardTitle.textContent = spot.name;
-      el.mapCardHighlight.textContent = spot.highlight;
-      el.btnMapCardGmaps.href = getGoogleMapsUrl(spot);
-      el.btnMapCardDetail.onclick = () => openSpotSheet(spot);
-
-      el.mapPreviewCard.classList.remove('hidden');
-    }
-
-    function hideMapPreviewCard() {
-      el.mapPreviewCard.classList.add('hidden');
-      document.querySelectorAll('.spot-pin').forEach(p => p.classList.remove('active'));
-      state.activeMarkerIndex = null;
-    }
-
-    // ==========================================
-    // 9. AI 隨身導遊對話
-    // ==========================================
-
-    function resetChatWelcome() {
-      state.chatHistory = [];
-      el.chatMessages.innerHTML = '';
-      const locName = state.location.name || '你所在的地方';
-      appendChatBubble(
-        'model',
-        `哈囉！我是你的 AI 隨身導遊 👋\n目前我們在「${locName}」附近。想知道哪裡好玩、怎麼排散步路線、雨天備案，或任何在地小故事，隨時都可以問我喔！`
-      );
-      renderQuickQuestions();
-    }
-
-    function renderQuickQuestions() {
-      el.chatSuggestions.innerHTML = '';
-      QUICK_QUESTIONS.forEach(q => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'shrink-0 px-3.5 py-2 rounded-full bg-white border border-slateBorder text-xs font-medium text-ink shadow-card active:scale-95 transition-transform hover:border-coral';
-        btn.textContent = q;
-        btn.addEventListener('click', () => {
-          sendChatMessage(q);
-        });
-        el.chatSuggestions.appendChild(btn);
-      });
-    }
-
-    function appendChatBubble(role, text, isLoading = false) {
-      const wrapper = document.createElement('div');
-      wrapper.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
-
-      const bubble = document.createElement('div');
-      if (role === 'user') {
-        bubble.className = 'max-w-[82%] bg-ink text-white text-sm leading-relaxed px-4 py-3 rounded-2xl rounded-br-sm shadow-card whitespace-pre-wrap';
-        bubble.textContent = text;
-      } else {
-        bubble.className = 'max-w-[88%] bg-white text-ink text-sm leading-relaxed px-4 py-3 rounded-2xl rounded-bl-sm border border-slateBorder shadow-card whitespace-pre-wrap';
-        if (isLoading) {
-          bubble.innerHTML = `
-            <div class="flex items-center gap-1.5 py-1">
-              <span class="w-2 h-2 rounded-full bg-coral animate-bounce"></span>
-              <span class="w-2 h-2 rounded-full bg-coral animate-bounce" style="animation-delay:0.15s"></span>
-              <span class="w-2 h-2 rounded-full bg-coral animate-bounce" style="animation-delay:0.3s"></span>
+            <!-- 模擬位置提示橫幅 (預設隱藏) -->
+            <div id="sim-banner" class="hidden bg-purple-600/95 backdrop-blur-md text-white rounded-xl px-3 py-2 shadow-lg flex items-center justify-between gap-2 pointer-events-auto">
+                <div class="flex items-center gap-1.5 text-[11px] font-bold min-w-0">
+                    <i class="fa-solid fa-person-walking-dashed-line-arrow-right shrink-0"></i>
+                    <span class="truncate">目前為模擬位置（室內測試中）</span>
+                </div>
+                <button id="btn-exit-sim" class="shrink-0 bg-white text-purple-700 text-[10px] font-bold px-2.5 py-1 rounded-lg active:scale-95 transition">
+                    回到真實 GPS
+                </button>
             </div>
-          `;
-        } else {
-          bubble.textContent = text;
+
+            <!-- 正在播報迷你播放器 (預設隱藏) -->
+            <div id="mini-player" class="hidden bg-slate-900/95 backdrop-blur-md text-white rounded-2xl p-2.5 shadow-xl border border-emerald-500/30 pointer-events-auto flex items-center justify-between gap-2">
+                <div id="mini-player-info" class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                    <div id="mini-wave" class="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center gap-[2px] shrink-0">
+                        <span class="wave-bar"></span>
+                        <span class="wave-bar"></span>
+                        <span class="wave-bar"></span>
+                        <span class="wave-bar"></span>
+                    </div>
+                    <div id="mini-spinner" class="hidden w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-circle-notch fa-spin text-sm"></i>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 text-[10px] text-emerald-400 font-bold">
+                            <span id="mini-status-text">正在播報導覽</span>
+                            <span id="mini-queue-badge" class="hidden bg-emerald-500/30 text-emerald-200 px-1.5 rounded-full text-[9px]">+1 待播</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="mini-poi-name" class="text-xs font-bold truncate">景點名稱</span>
+                            <span id="mini-poi-dist" class="text-[10px] text-slate-400 shrink-0">50m</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="btn-mini-playpause" title="暫停/繼續" class="w-8 h-8 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center active:scale-95 transition">
+                        <i id="mini-playpause-icon" class="fa-solid fa-pause text-xs"></i>
+                    </button>
+                    <button id="btn-mini-skip" title="跳過下一則" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center active:scale-95 transition">
+                        <i class="fa-solid fa-forward-step text-xs"></i>
+                    </button>
+                    <button id="btn-mini-stop" title="停止播報" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white flex items-center justify-center active:scale-95 transition">
+                        <i class="fa-solid fa-stop text-xs"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 手動搜尋輸入框 (預設隱藏) -->
+            <div id="search-box-panel" class="hidden bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-100 p-2 pointer-events-auto transition-all">
+                <form id="location-search-form" class="flex items-center gap-2">
+                    <input type="text" id="location-search-input" placeholder="輸入城市、車站或地標 (例如：京都車站)..." class="w-full text-sm text-slate-700 placeholder-slate-400 bg-slate-50 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <button type="submit" class="px-3.5 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shrink-0 active:scale-95 transition">
+                        前往
+                    </button>
+                </form>
+            </div>
+
+            <!-- 快速預設地點選單 (預設隱藏) -->
+            <div id="presets-panel" class="hidden bg-white/95 backdrop-blur-md rounded-2xl shadow-lg border border-slate-100 p-2.5 pointer-events-auto">
+                <div class="text-[11px] font-semibold text-slate-400 mb-2 px-1">快速預覽熱門地點</div>
+                <div class="grid grid-cols-2 gap-1.5" id="presets-grid">
+                    <!-- 由 JS 動態填入 -->
+                </div>
+            </div>
+
+            <!-- HTTPS / GPS 權限友善提示 (預設隱藏) -->
+            <div id="gps-warning-banner" class="hidden bg-amber-50/95 backdrop-blur-md border border-amber-200 text-amber-900 rounded-xl px-3 py-2 shadow-md text-[11px] leading-snug pointer-events-auto flex items-start gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5 shrink-0"></i>
+                <div id="gps-warning-text" class="flex-1"></div>
+                <button onclick="document.getElementById('gps-warning-banner').classList.add('hidden')" class="text-amber-500 hover:text-amber-700">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- 浮動 Toast 訊息容器 -->
+        <div id="toast-container" class="absolute top-28 left-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+        <!-- 底部可切換/展開的抽屜面板 (Bottom Sheet) -->
+        <section id="bottom-sheet" class="absolute bottom-0 left-0 right-0 z-30 bg-white rounded-t-[1.75rem] shadow-[0_-8px_30px_rgba(0,0,0,0.14)] flex flex-col" style="height: 58%;">
+            
+            <!-- 頂部拖曳把手 -->
+            <div id="sheet-drag-handle" class="w-full pt-2.5 pb-1.5 flex justify-center items-center cursor-grab active:cursor-grabbing shrink-0">
+                <div class="w-11 h-1.5 bg-slate-300 rounded-full"></div>
+            </div>
+
+            <!-- 主要控制鈕：開啟/暫停自動語音導覽 -->
+            <div class="px-4 pb-2.5 shrink-0">
+                <button id="btn-auto-guide" class="w-full py-2.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 active:scale-[0.98] transition-all">
+                    <span id="auto-guide-text">🎧 開啟自動語音導覽</span>
+                </button>
+            </div>
+
+            <!-- 四分頁導覽列 -->
+            <nav class="px-4 pb-2 shrink-0 border-b border-slate-100">
+                <div class="grid grid-cols-4 bg-slate-100 p-1 rounded-xl gap-1">
+                    <button data-tab="explore" class="tab-btn py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1 bg-white text-brand-700 shadow-sm">
+                        <i class="fa-solid fa-sliders"></i>
+                        <span>探索</span>
+                    </button>
+                    <button data-tab="list" class="tab-btn py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700">
+                        <i class="fa-solid fa-compass"></i>
+                        <span>景點</span>
+                        <span id="list-count-badge" class="hidden text-[9px] bg-brand-600 text-white px-1.5 rounded-full">0</span>
+                    </button>
+                    <button data-tab="chat" class="tab-btn py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700">
+                        <i class="fa-solid fa-robot"></i>
+                        <span>問答</span>
+                    </button>
+                    <button data-tab="settings" class="tab-btn py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center justify-center gap-1 text-slate-500 hover:text-slate-700">
+                        <i class="fa-solid fa-gear"></i>
+                        <span>設定</span>
+                    </button>
+                </div>
+            </nav>
+
+            <!-- 分頁內容區 -->
+            <div class="flex-1 overflow-y-auto no-scrollbar relative select-text">
+
+                <!-- ==================== 分頁 1：探索 ==================== -->
+                <div id="tab-explore" class="tab-content p-4 flex flex-col gap-4 pb-6">
+                    <!-- 複選分類標題與快捷鈕 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                            <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-tags text-brand-600"></i>
+                                想探索什麼主題？<span class="text-xs font-normal text-slate-400">(可複選)</span>
+                            </h2>
+                            <div class="flex items-center gap-2 text-xs font-medium">
+                                <button id="btn-select-all" class="text-brand-600 hover:text-brand-700 active:opacity-70">全選</button>
+                                <span class="text-slate-300">|</span>
+                                <button id="btn-clear-all" class="text-slate-400 hover:text-slate-600 active:opacity-70">清除</button>
+                            </div>
+                        </div>
+                        
+                        <!-- 8 個複選分類 Chips -->
+                        <div id="category-chips" class="grid grid-cols-2 gap-2">
+                            <!-- 由 JS 動態生成 -->
+                        </div>
+                    </div>
+
+                    <!-- 搜尋半徑切換器 -->
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+                            <i class="fa-solid fa-bullseye text-brand-600"></i>
+                            搜尋範圍半徑
+                        </h2>
+                        <div class="grid grid-cols-3 gap-2" id="radius-selector">
+                            <button data-radius="500" class="radius-btn py-2 rounded-xl text-xs font-bold border transition active:scale-95 bg-slate-50 border-slate-200 text-slate-600">500 公尺</button>
+                            <button data-radius="1000" class="radius-btn py-2 rounded-xl text-xs font-bold border transition active:scale-95 bg-brand-50 border-brand-500 text-brand-700 ring-1 ring-brand-500">1 公里</button>
+                            <button data-radius="3000" class="radius-btn py-2 rounded-xl text-xs font-bold border transition active:scale-95 bg-slate-50 border-slate-200 text-slate-600">3 公里</button>
+                        </div>
+                    </div>
+
+                    <!-- 顯眼的執行按鈕 -->
+                    <button id="btn-search-pois" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-brand-600/25 active:scale-[0.98] transition flex items-center justify-center gap-2 mt-1">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        <span id="search-btn-text">搜尋附近景點 (3)</span>
+                    </button>
+                </div>
+
+                <!-- ==================== 分頁 2：景點列表 ==================== -->
+                <div id="tab-list" class="tab-content hidden p-4 pb-6 min-h-full">
+                    <!-- 載入中骨架屏 -->
+                    <div id="list-loading" class="hidden flex flex-col gap-3">
+                        <div class="flex items-center gap-2 text-xs font-medium text-brand-600 bg-brand-50 px-3 py-2 rounded-xl">
+                            <i class="fa-solid fa-circle-notch fa-spin"></i>
+                            <span>AI 導遊正在為您尋找附近好去處與口語導覽稿...</span>
+                        </div>
+                        <div class="skeleton h-32 rounded-2xl w-full"></div>
+                        <div class="skeleton h-32 rounded-2xl w-full"></div>
+                        <div class="skeleton h-32 rounded-2xl w-full"></div>
+                    </div>
+
+                    <!-- 空狀態 -->
+                    <div id="list-empty" class="flex flex-col items-center justify-center text-center py-10 px-4">
+                        <div class="w-16 h-16 rounded-full bg-slate-100 text-slate-300 flex items-center justify-center text-2xl mb-3">
+                            <i class="fa-solid fa-map-location-dot"></i>
+                        </div>
+                        <h3 class="text-sm font-bold text-slate-700 mb-1">尚未搜尋附近景點</h3>
+                        <p class="text-xs text-slate-400 mb-4">請在「探索」分頁勾選感興趣的主題，搜尋後開啟自動導覽，走到附近就會自動介紹囉！</p>
+                        <button onclick="switchTab('explore')" class="px-4 py-2 bg-brand-50 text-brand-700 text-xs font-bold rounded-xl hover:bg-brand-100 transition">
+                            前往探索
+                        </button>
+                    </div>
+
+                    <!-- 景點卡片容器 -->
+                    <div id="poi-cards-container" class="flex flex-col gap-3"></div>
+                </div>
+
+                <!-- ==================== 分頁 3：AI 導覽問答 ==================== -->
+                <div id="tab-chat" class="tab-content hidden flex flex-col h-full">
+                    <!-- 聊天訊息區 -->
+                    <div id="chat-messages" class="flex-1 p-4 flex flex-col gap-3 overflow-y-auto no-scrollbar">
+                        <!-- 歡迎訊息 -->
+                        <div class="flex items-start gap-2.5">
+                            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-brand-500 to-indigo-600 text-white flex items-center justify-center shrink-0 text-xs shadow-sm">
+                                <i class="fa-solid fa-robot"></i>
+                            </div>
+                            <div class="bg-slate-100 text-slate-700 text-xs leading-relaxed p-3 rounded-2xl rounded-tl-sm max-w-[85%]">
+                                嗨！我是陪你逛街的 AI 導遊 👋<br>
+                                路上看到什麼好奇的、想找好吃的宵夜或問怎麼搭車，都可以直接問我喔！
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 快捷提問與輸入區 -->
+                    <div class="p-3 bg-white border-t border-slate-100 shrink-0 flex flex-col gap-2">
+                        <!-- 一鍵快捷提問 -->
+                        <div id="quick-prompts" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                            <button class="quick-prompt-btn shrink-0 text-[11px] bg-brand-50 text-brand-700 border border-brand-100 px-2.5 py-1 rounded-full hover:bg-brand-100 transition">🍜 附近有推薦的宵夜嗎？</button>
+                            <button class="quick-prompt-btn shrink-0 text-[11px] bg-brand-50 text-brand-700 border border-brand-100 px-2.5 py-1 rounded-full hover:bg-brand-100 transition">📸 這裡最適合拍照的角度？</button>
+                            <button class="quick-prompt-btn shrink-0 text-[11px] bg-brand-50 text-brand-700 border border-brand-100 px-2.5 py-1 rounded-full hover:bg-brand-100 transition">🚃 怎麼搭車回市中心？</button>
+                            <button class="quick-prompt-btn shrink-0 text-[11px] bg-brand-50 text-brand-700 border border-brand-100 px-2.5 py-1 rounded-full hover:bg-brand-100 transition">🎁 必買伴手禮推薦</button>
+                        </div>
+
+                        <!-- 輸入表單 -->
+                        <form id="chat-form" class="flex items-center gap-2">
+                            <input type="text" id="chat-input" placeholder="輸入問題向 AI 導遊提問..." autocomplete="off" class="flex-1 bg-slate-100 text-slate-800 text-xs rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <button type="submit" id="btn-send-chat" class="w-9 h-9 rounded-xl bg-brand-600 hover:bg-brand-700 text-white flex items-center justify-center shrink-0 active:scale-95 transition">
+                                <i class="fa-solid fa-paper-plane text-xs"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ==================== 分頁 4：語音與圍欄設定 ==================== -->
+                <div id="tab-settings" class="tab-content hidden p-4 flex flex-col gap-5 pb-8">
+                    <!-- 地理圍欄觸發距離 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-circle-dot text-emerald-600"></i>
+                                自動播報觸發距離
+                            </h3>
+                            <span id="setting-trigger-label" class="text-[11px] font-bold text-brand-600">100 公尺</span>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5" id="trigger-dist-selector">
+                            <button data-dist="50" class="trigger-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-50 border-slate-200 text-slate-600">50m</button>
+                            <button data-dist="100" class="trigger-btn py-2 rounded-xl text-xs font-bold border transition bg-brand-50 border-brand-500 text-brand-700 ring-1 ring-brand-500">100m</button>
+                            <button data-dist="150" class="trigger-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-50 border-slate-200 text-slate-600">150m</button>
+                            <button data-dist="250" class="trigger-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-50 border-slate-200 text-slate-600">250m</button>
+                        </div>
+                        <p class="text-[10px] text-slate-400 mt-1.5">當走進未播報景點的虛線圓圈內時，會自動加入語音播報佇列。</p>
+                    </div>
+
+                    <!-- 自動追蹤鏡頭開關 -->
+                    <div class="flex items-center justify-between bg-slate-50 border border-slate-100 rounded-2xl p-3">
+                        <div>
+                            <div class="text-xs font-bold text-slate-800">地圖自動追蹤鏡頭</div>
+                            <div class="text-[10px] text-slate-400">移動時自動將地圖中心對準您的位置</div>
+                        </div>
+                        <button id="setting-follow-switch" class="w-11 h-6 rounded-full bg-brand-600 relative transition-colors">
+                            <span class="dot absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform translate-x-5"></span>
+                        </button>
+                    </div>
+
+                    <!-- 語音引擎切換 -->
+                    <div>
+                        <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+                            <i class="fa-solid fa-wand-magic-sparkles text-indigo-600"></i>
+                            語音引擎
+                        </h3>
+                        <div class="grid grid-cols-1 gap-1.5" id="voice-engine-selector">
+                            <button data-engine="gemini" class="engine-btn text-left p-2.5 rounded-xl border transition active:scale-[0.99] bg-indigo-50 border-indigo-500 text-indigo-900 ring-1 ring-indigo-500/40 flex items-center justify-between">
+                                <div>
+                                    <div class="text-xs font-bold flex items-center gap-1.5">
+                                        <span>Gemini AI 自然語音</span>
+                                        <span class="text-[9px] bg-indigo-600 text-white px-1.5 py-0.5 rounded-full">推薦</span>
+                                    </div>
+                                    <div class="text-[10px] text-indigo-700/80 mt-0.5">真人般口語語調，支援快取與自動備援</div>
+                                </div>
+                                <i class="fa-solid fa-circle-check text-indigo-600 text-sm engine-check"></i>
+                            </button>
+                            <button data-engine="browser" class="engine-btn text-left p-2.5 rounded-xl border transition active:scale-[0.99] bg-slate-50 border-slate-200 text-slate-600 flex items-center justify-between">
+                                <div>
+                                    <div class="text-xs font-bold">瀏覽器內建語音（即時／省流量）</div>
+                                    <div class="text-[10px] text-slate-400 mt-0.5">無須等待生成，適合網路不穩時使用</div>
+                                </div>
+                                <i class="fa-regular fa-circle text-slate-300 text-sm engine-check"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Gemini 聲線選擇 (預設顯示) -->
+                    <div id="gemini-voice-panel">
+                        <label for="gemini-voice-select" class="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+                            <i class="fa-solid fa-microphone-lines text-indigo-600"></i>
+                            Gemini AI 聲線選擇
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <select id="gemini-voice-select" class="flex-1 bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <!-- 由 JS 動態填入 -->
+                            </select>
+                            <button id="btn-test-gemini-voice" class="px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold border border-indigo-200 shrink-0 active:scale-95 transition">
+                                🔊 試聽語音
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 瀏覽器內建語音聲線切換 (切換至瀏覽器引擎時顯示) -->
+                    <div id="browser-voice-panel" class="hidden">
+                        <label for="voice-select" class="text-xs font-bold text-slate-800 flex items-center gap-1.5 mb-2">
+                            <i class="fa-solid fa-microphone-lines text-brand-600"></i>
+                            瀏覽器內建聲線（繁體中文）
+                        </label>
+                        <div class="flex items-center gap-2">
+                            <select id="voice-select" class="flex-1 bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                <option value="">載入語音中...</option>
+                            </select>
+                            <button id="btn-test-voice" class="px-3.5 py-2.5 rounded-xl bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-bold border border-brand-200 shrink-0 active:scale-95 transition">
+                                🔊 試聽語音
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 語速調整 (0.85x ~ 1.3x) -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label for="rate-slider" class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-gauge-high text-brand-600"></i>
+                                語音播放語速
+                            </label>
+                            <span id="rate-value-label" class="text-xs font-bold text-brand-600">1.00x</span>
+                        </div>
+                        <input type="range" id="rate-slider" min="0.85" max="1.30" step="0.05" value="1.00" class="w-full accent-brand-600 cursor-pointer">
+                        <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                            <span>0.85x (較慢)</span>
+                            <span>1.0x (標準)</span>
+                            <span>1.3x (較快)</span>
+                        </div>
+                    </div>
+
+                    <!-- 重置已播報紀錄 -->
+                    <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold text-slate-800">已播報景點紀錄</div>
+                            <div class="text-[10px] text-slate-400">目前共 <span id="played-count-text" class="font-bold text-slate-600">0</span> 個景點已播報</div>
+                        </div>
+                        <button id="btn-reset-played" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold border border-rose-200 active:scale-95 transition">
+                            <i class="fa-solid fa-rotate-left mr-1"></i>重置已播報紀錄
+                        </button>
+                    </div>
+
+                    <!-- 進階：自訂 Gemini API Key (可折疊) -->
+                    <details class="pt-2 border-t border-slate-100 group">
+                        <summary class="text-xs font-bold text-slate-500 cursor-pointer flex items-center justify-between py-1 select-none">
+                            <span class="flex items-center gap-1.5">
+                                <i class="fa-solid fa-key text-slate-400"></i>
+                                進階：自訂 Gemini API Key
+                            </span>
+                            <i class="fa-solid fa-chevron-down text-[10px] transition-transform group-open:rotate-180"></i>
+                        </summary>
+                        <div class="mt-2 bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col gap-2">
+                            <p class="text-[10px] text-slate-500 leading-relaxed">
+                                在預覽環境中會自動注入金鑰，無須填寫。若您將此網頁下載部署至外部靜態空間，可在此填入自己的 Gemini API Key（將安全儲存於本機瀏覽器 localStorage）。
+                            </p>
+                            <div class="flex items-center gap-1.5">
+                                <input type="password" id="custom-api-key-input" placeholder="輸入 AIzaSy..." autocomplete="off" class="flex-1 bg-white border border-slate-200 text-slate-700 text-xs rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                <button id="btn-save-api-key" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shrink-0 active:scale-95 transition">
+                                    儲存
+                                </button>
+                                <button id="btn-clear-api-key" title="清除自訂金鑰" class="px-2.5 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-600 text-xs font-bold shrink-0 active:scale-95 transition">
+                                    清除
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- ==================== 景點詳情覆蓋抽屜 ==================== -->
+        <aside id="detail-sheet" class="absolute inset-x-0 bottom-0 top-12 z-40 bg-white rounded-t-[2rem] shadow-[0_-10px_40px_rgba(0,0,0,0.2)] flex flex-col transform translate-y-full">
+            <!-- 頂部標題列 -->
+            <div class="p-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
+                <div id="detail-category-badge" class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-brand-50 text-brand-700">
+                    <i class="fa-solid fa-star"></i>
+                    <span>分類</span>
+                </div>
+                <button id="btn-close-detail" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- 詳情滾動內容 -->
+            <div class="flex-1 overflow-y-auto no-scrollbar p-5 flex flex-col gap-4 select-text">
+                <div>
+                    <h2 id="detail-title" class="text-xl font-bold text-slate-900 leading-tight mb-2">景點名稱</h2>
+                    <div class="flex items-center gap-3 text-xs text-slate-500">
+                        <span class="flex items-center gap-1 text-brand-600 font-bold">
+                            <i class="fa-solid fa-person-walking"></i>
+                            <span id="detail-distance">計算中...</span>
+                        </span>
+                        <span id="detail-played-tag" class="hidden text-[10px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
+                            <i class="fa-solid fa-check mr-0.5"></i>已播報
+                        </span>
+                    </div>
+                    <p id="detail-highlight" class="mt-3 text-sm font-medium text-indigo-700 bg-indigo-50/80 border border-indigo-100 rounded-xl p-3">
+                        一句話亮點介紹
+                    </p>
+                </div>
+
+                <!-- 手動重播 & 模擬走到這裡 -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-detail-replay" class="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                        <i class="fa-solid fa-play"></i>
+                        <span>手動重播語音</span>
+                    </button>
+                    <button id="btn-detail-simulate" class="py-2.5 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                        <span>🚶 模擬走到這裡</span>
+                    </button>
+                </div>
+
+                <!-- 自然口語導覽解說稿 -->
+                <div>
+                    <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                        <i class="fa-solid fa-comment-dots text-brand-600"></i>
+                        口語導覽稿
+                    </h3>
+                    <p id="detail-script" class="text-sm text-slate-700 leading-7 whitespace-pre-line bg-slate-50 rounded-2xl p-4 border border-slate-100">
+                        導覽解說內容...
+                    </p>
+                </div>
+            </div>
+
+            <!-- 底部操作列 -->
+            <div class="p-4 border-t border-slate-100 bg-white grid grid-cols-2 gap-2.5 shrink-0">
+                <a id="btn-google-maps" href="#" target="_blank" rel="noopener noreferrer" class="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                    <i class="fa-solid fa-diamond-turn-right text-blue-600"></i>
+                    <span>Google 地圖導航</span>
+                </a>
+                <button id="btn-ask-about-poi" class="py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
+                    <i class="fa-solid fa-comments"></i>
+                    <span>問 AI 關於這裡</span>
+                </button>
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- ==================== JavaScript 應用程式邏輯 ==================== -->
+    <script>
+        /**
+         * 常數設定與資料定義
+         */
+        const DEFAULT_API_KEY = ""; // 執行環境會自動注入 Gemini API 金鑰
+        const GEMINI_MODEL = "gemini-2.5-flash";
+        const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+        const API_KEY_STORAGE_KEY = "ai_tour_guide_custom_api_key";
+        const TTS_STYLE_PROMPT = "用自然親切、像台灣朋友邊走邊聊天的輕鬆語氣朗讀以下內容：";
+
+        // 極短無聲 WAV Data URI，用於在使用者點擊當下同步解鎖 iOS Safari / Chrome 自動播放
+        const SILENT_WAV_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+        // Gemini 預設自然聲線清單
+        const GEMINI_VOICES = [
+            { id: 'Aoede', label: 'Aoede — 溫柔親切女聲' },
+            { id: 'Kore', label: 'Kore — 清晰知性女聲' },
+            { id: 'Leda', label: 'Leda — 輕快活潑女聲' },
+            { id: 'Puck', label: 'Puck — 陽光開朗男聲' },
+            { id: 'Zephyr', label: 'Zephyr — 溫和自然男聲' },
+            { id: 'Charon', label: 'Charon — 沉穩敘事男聲' }
+        ];
+
+        // 單一共用 Audio 元素，確保手機端非同步播放不被阻擋
+        const sharedAudio = new Audio();
+        sharedAudio.preload = "auto";
+        sharedAudio.playsInline = true;
+// ... existing code ... -->
+            // 語音與佇列狀態
+            voiceEngine: 'gemini', // 'gemini' | 'browser'
+            geminiVoice: 'Aoede',
+            audioCache: new Map(), // key: `${poiId}_${voiceName}` -> WAV Blob URL
+            isGeneratingAudio: false,
+            activeAudioToken: 0, // 用於取消過時的非同步 TTS 請求
+            activePlaybackType: null, // 'gemini' | 'browser' | null
+
+            playedIds: new Set(),
+            speechQueue: [], // 存放待播報的 POI 物件
+            currentPlayingPoi: null,
+            isSpeaking: false,
+            isPaused: false,
+            voices: [],
+            selectedVoiceURI: '',
+            ttsRate: 1.0,
+            currentUtterance: null,
+// ... existing code ... -->
+            miniPlayer: document.getElementById('mini-player'),
+            miniWave: document.getElementById('mini-wave'),
+            miniSpinner: document.getElementById('mini-spinner'),
+            miniStatusText: document.getElementById('mini-status-text'),
+            miniQueueBadge: document.getElementById('mini-queue-badge'),
+            miniPoiName: document.getElementById('mini-poi-name'),
+            miniPoiDist: document.getElementById('mini-poi-dist'),
+            miniPlayPauseIcon: document.getElementById('mini-playpause-icon'),
+// ... existing code ... -->
+            geminiVoicePanel: document.getElementById('gemini-voice-panel'),
+            geminiVoiceSelect: document.getElementById('gemini-voice-select'),
+            browserVoicePanel: document.getElementById('browser-voice-panel'),
+            voiceSelect: document.getElementById('voice-select'),
+            rateSlider: document.getElementById('rate-slider'),
+            rateValueLabel: document.getElementById('rate-value-label'),
+            playedCountText: document.getElementById('played-count-text'),
+            settingTriggerLabel: document.getElementById('setting-trigger-label'),
+            settingFollowSwitch: document.getElementById('setting-follow-switch'),
+            customApiKeyInput: document.getElementById('custom-api-key-input')
+        };
+
+        /**
+         * 取得目前生效的 API Key（優先使用 localStorage 自訂金鑰）
+         */
+        function getActiveApiKey() {
+            try {
+                const saved = localStorage.getItem(API_KEY_STORAGE_KEY);
+                if (saved && saved.trim()) return saved.trim();
+            } catch (e) {
+                // 忽略 storage 存取錯誤
+            }
+            return DEFAULT_API_KEY;
         }
-      }
+// ... existing code ... -->
+        /**
+         * 具備指數退避重試機制的 Gemini API 呼叫
+         */
+        async function callGeminiAPI(payload, maxRetries = 4, model = GEMINI_MODEL) {
+            const apiKey = getActiveApiKey();
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+            let delay = 1000;
 
-      wrapper.appendChild(bubble);
-      el.chatMessages.appendChild(wrapper);
-      el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
-      return wrapper;
-    }
-
-    async function sendChatMessage(text) {
-      const trimmed = text.trim();
-      if (!trimmed || state.isSendingChat) return;
-
-      state.isSendingChat = true;
-      el.btnChatSend.disabled = true;
-      el.chatInput.value = '';
-      el.chatInput.style.height = 'auto';
-
-      appendChatBubble('user', trimmed);
-      state.chatHistory.push({ role: 'user', parts: [{ text: trimmed }] });
-
-      const loadingEl = appendChatBubble('model', '', true);
-
-      const spotsSummary = state.spots.length > 0
-        ? state.spots.map((s, i) => `${i + 1}. ${s.name}（${s.category}，${s.distance}）：${s.highlight}`).join('\n')
-        : '尚未載入附近景點清單。';
-
-      const systemInstruction = `你是一位親切、專業、熱愛分享的繁體中文 AI 隨身導遊。
-使用者目前所在位置：${state.location.name || '未知'}（座標：${state.location.lat ?? '未知'}, ${state.location.lng ?? '未知'}）。
-使用者目前勾選的導覽分類：${state.selectedCategories.join('、')}。
-目前畫面已為使用者載入的附近景點清單：
-${spotsSummary}
-
-請根據使用者的位置與上述景點（也可以補充其他真實的附近好去處）回答問題。
-回覆請簡潔好讀、適合手機閱讀、語氣溫暖自然，避免過度冗長。`;
-
-      const payload = {
-        contents: state.chatHistory,
-        systemInstruction: {
-          parts: [{ text: systemInstruction }]
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) {
+                        if (response.status === 429 || response.status >= 500) {
+                            throw new Error(`HTTP ${response.status}`);
+                        }
+                        const errData = await response.json().catch(() => ({}));
+                        throw new Error(errData.error?.message || `API 錯誤 (${response.status})`);
+                    }
+                    return await response.json();
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    delay *= 2;
+                }
+            }
         }
-      };
 
-      try {
-        const result = await callGeminiWithRetry(payload);
-        const reply = result?.candidates?.[0]?.content?.parts?.[0]?.text || '抱歉，我剛剛恍神了一下，可以再問我一次嗎？';
-        loadingEl.remove();
-        appendChatBubble('model', reply);
-        state.chatHistory.push({ role: 'model', parts: [{ text: reply }] });
-      } catch (err) {
-        console.error(err);
-        loadingEl.remove();
-        appendChatBubble('model', '連線似乎有點不穩定，請稍後再試一次喔！');
-      } finally {
-        state.isSendingChat = false;
-        el.btnChatSend.disabled = false;
-      }
-    }
+        /**
+         * PCM 轉標準 RIFF/WAV Blob URL 工具
+         */
+        function base64ToUint8Array(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes;
+        }
 
-    /** 從景點直接跳轉至 AI 問答並帶入上下文 */
-    function askAiAboutSpot(spot) {
-      closeSpotSheet();
-      switchTab('chat');
-      const prompt = `可以再多跟我介紹一下「${spot.name}」嗎？有什麼必看亮點、隱藏玩法或附近順遊建議？`;
-      sendChatMessage(prompt);
-    }
+        function pcmToWavBlobUrl(pcmBytes, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+            const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+            const blockAlign = numChannels * (bitsPerSample / 8);
+            const dataSize = pcmBytes.byteLength;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
 
-    // ==========================================
-    // 10. UI 互動：分頁、分類、地點彈窗
-    // ==========================================
+            const writeString = (offset, str) => {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
+            };
 
-    function switchTab(tabName) {
-      state.activeTab = tabName;
+            writeString(0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true); // PCM chunk size
+            view.setUint16(20, 1, true);  // AudioFormat: 1 = PCM
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bitsPerSample, true);
+            writeString(36, 'data');
+            view.setUint32(40, dataSize, true);
 
-      Object.keys(el.tabViews).forEach(key => {
-        el.tabViews[key].classList.toggle('hidden', key !== tabName);
-      });
+            new Uint8Array(buffer, 44).set(pcmBytes);
+            const blob = new Blob([buffer], { type: 'audio/wav' });
+            return URL.createObjectURL(blob);
+        }
 
-      el.navBtns.forEach(btn => {
-        const isActive = btn.dataset.tab === tabName;
-        btn.classList.toggle('text-coral', isActive);
-        btn.classList.toggle('text-muted', !isActive);
-        btn.querySelector('span').className = `text-[11px] ${isActive ? 'font-semibold' : 'font-medium'}`;
-      });
+        /**
+         * 同步解鎖共用 HTMLAudioElement（相容 iOS Safari / Chrome 非同步自動播放）
+         */
+        function unlockSharedAudio() {
+            try {
+                if (sharedAudio.paused && !state.isSpeaking && !state.isGeneratingAudio) {
+                    sharedAudio.src = SILENT_WAV_URI;
+                    sharedAudio.volume = 0.01;
+                    const playPromise = sharedAudio.play();
+                    if (playPromise !== undefined) {
+                        playPromise.then(() => {
+                            sharedAudio.pause();
+                            sharedAudio.currentTime = 0;
+                            sharedAudio.volume = 1.0;
+                        }).catch(() => {
+                            sharedAudio.volume = 1.0;
+                        });
+                    }
+                }
+            } catch (e) {
+                sharedAudio.volume = 1.0;
+            }
+        }
 
-      if (tabName === 'map') {
-        initMap();
-        setTimeout(() => {
-          if (state.map) state.map.invalidateSize();
-        }, 120);
-      }
-    }
+        function applyAudioRate(audioEl) {
+            audioEl.playbackRate = state.ttsRate;
+            if ('preservesPitch' in audioEl) audioEl.preservesPitch = true;
+            if ('mozPreservesPitch' in audioEl) audioEl.mozPreservesPitch = true;
+            if ('webkitPreservesPitch' in audioEl) audioEl.webkitPreservesPitch = true;
+        }
+// ... existing code ... -->
+        /**
+         * 室內測試：模擬走到指定景點旁
+         */
+        window.simulateWalkToPoi = function(poiId, event) {
+            if (event) event.stopPropagation();
+            unlockSharedAudio(); // 在點擊事件內同步解鎖音效
 
-    function renderCategories() {
-      el.categoryBar.innerHTML = '';
-      CATEGORIES.forEach(cat => {
-        const isActive = state.selectedCategories.includes(cat.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `shrink-0 h-10 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all active:scale-95 ${
-          isActive
-            ? 'bg-coral text-white border-coral shadow-card'
-            : 'bg-white text-inkLight border-slateBorder hover:border-coral/50'
-        }`;
-        const iconHtml = isActive && cat.id !== '全部'
-          ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[2.5]"></i>`
-          : `<i data-lucide="${cat.icon}" class="w-3.5 h-3.5"></i>`;
-        btn.innerHTML = `${iconHtml}<span>${cat.label}</span>`;
-        btn.addEventListener('click', () => {
-          if (cat.id === '全部') {
-            state.selectedCategories = ['全部'];
-          } else {
-            let next = state.selectedCategories.filter(id => id !== '全部');
-            if (next.includes(cat.id)) {
-              next = next.filter(id => id !== cat.id);
+            const poi = state.pois.find(p => p.id === poiId);
+            if (!poi) return;
+// ... existing code ... -->
+        /**
+         * 開啟 / 關閉「自動語音導覽」模式（含音效解鎖）
+         */
+        function toggleAutoGuide() {
+            if (state.autoGuideEnabled) {
+                disableAutoGuide();
             } else {
-              next.push(cat.id);
+                enableAutoGuide(true);
             }
-            if (next.length === 0) {
-              next = ['全部'];
+        }
+
+        function enableAutoGuide(speakGreeting = true) {
+            unlockSharedAudio(); // 同步解鎖 iOS / Chrome 共用 Audio 元素
+            state.autoGuideEnabled = true;
+            els.btnAutoGuide.className = 'w-full py-2.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 active:scale-[0.98] transition-all';
+            els.autoGuideText.textContent = '🟢 自動導覽中（點擊暫停）';
+
+            requestWakeLock();
+
+            const greetingText = '自動導覽開啟囉，我們出發吧！等一下走到景點附近，我會直接跟你介紹。';
+            if (speakGreeting) {
+                if (state.voiceEngine === 'gemini') {
+                    // 使用 Gemini 語音播放開場白（含快取與自動備援），結束後檢查地理圍欄
+                    playStandaloneSpeech(greetingText, 'sys_greeting', 'AI 導遊開場', () => {
+                        recalculateDistancesAndCheckGeofence();
+                    });
+                } else if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const greeting = new SpeechSynthesisUtterance(greetingText);
+                    greeting.lang = 'zh-TW';
+                    greeting.rate = state.ttsRate;
+                    const voice = getSelectedVoice();
+                    if (voice) greeting.voice = voice;
+                    greeting.onend = () => recalculateDistancesAndCheckGeofence();
+                    window.speechSynthesis.speak(greeting);
+                } else {
+                    recalculateDistancesAndCheckGeofence();
+                }
+            } else {
+                recalculateDistancesAndCheckGeofence();
             }
-            state.selectedCategories = next;
-          }
-          renderCategories();
-          updateCategoryActionBar();
-          if (state.spots.length > 0 && !state.isLoadingSpots) {
-            renderSpots();
-          }
-        });
-        el.categoryBar.appendChild(btn);
-      });
-      lucide.createIcons();
-    }
 
-    function updateCategoryActionBar() {
-      const pending = hasPendingCategoryChanges();
-      const isAll = state.selectedCategories.includes('全部');
-      const count = isAll ? 0 : state.selectedCategories.length;
-
-      if (pending) {
-        el.categoryHintText.textContent = isAll ? '已切換回「全部」分類' : `已選取 ${count} 個分類，點擊右側更新`;
-        el.categoryHintText.className = 'text-[11px] text-coral font-medium truncate';
-        el.btnApplyCategories.className = 'shrink-0 h-8 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border border-coral bg-coral hover:bg-coralDark text-white shadow-soft active:scale-95 transition-all';
-        el.btnApplyCategoriesText.textContent = count > 0 ? `搜尋所選 (${count})` : '更新推薦';
-      } else {
-        el.categoryHintText.textContent = count > 0 ? `目前顯示：${state.selectedCategories.join('、')}` : '可複選多個主題分類';
-        el.categoryHintText.className = 'text-[11px] text-muted truncate';
-        el.btnApplyCategories.className = 'shrink-0 h-8 px-3 rounded-full text-xs font-semibold flex items-center gap-1.5 border border-slateBorder bg-white text-inkLight active:scale-95 transition-all';
-        el.btnApplyCategoriesText.textContent = count > 0 ? `更新推薦 (${count})` : '更新推薦';
-      }
-      lucide.createIcons();
-    }
-
-    function openLocationModal() {
-      el.locationInput.value = '';
-      el.locationModal.classList.remove('hidden');
-      requestAnimationFrame(() => {
-        el.locationModalBackdrop.classList.remove('opacity-0');
-        el.locationModalBackdrop.classList.add('opacity-100');
-        el.locationModalPanel.classList.remove('translate-y-full');
-      });
-    }
-
-    function closeLocationModal() {
-      el.locationModalBackdrop.classList.remove('opacity-100');
-      el.locationModalBackdrop.classList.add('opacity-0');
-      el.locationModalPanel.classList.add('translate-y-full');
-      setTimeout(() => {
-        el.locationModal.classList.add('hidden');
-      }, 280);
-    }
-
-    // ==========================================
-    // 11. 事件綁定與初始化
-    // ==========================================
-
-    function bindEvents() {
-      // 底部導覽列
-      el.navBtns.forEach(btn => {
-        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-      });
-
-      // 半徑切換
-      el.radiusBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          const newRadius = btn.dataset.radius;
-          if (state.radius === newRadius) return;
-          state.radius = newRadius;
-          el.radiusBtns.forEach(b => {
-            const active = b.dataset.radius === newRadius;
-            b.classList.toggle('bg-ink', active);
-            b.classList.toggle('text-white', active);
-            b.classList.toggle('text-inkLight', !active);
-          });
-          fetchNearbySpots(false);
-        });
-      });
-      // 重新定位 / 重新整理 / 重試 / 套用複選分類
-      el.btnRelocate.addEventListener('click', () => requestGPSLocation());
-      el.btnRefreshSpots.addEventListener('click', () => fetchNearbySpots(true));
-      el.btnRetrySpots.addEventListener('click', () => fetchNearbySpots(false));
-      el.btnApplyCategories.addEventListener('click', () => fetchNearbySpots(false));
-      el.btnAlertManual.addEventListener('click', openLocationModal);
-
-      // 地點彈窗
-      el.btnOpenLocation.addEventListener('click', openLocationModal);
-      el.btnCloseLocation.addEventListener('click', closeLocationModal);
-      el.locationModalBackdrop.addEventListener('click', closeLocationModal);
-      el.btnModalGps.addEventListener('click', () => {
-        closeLocationModal();
-        requestGPSLocation();
-      });
-
-      el.locationForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const val = el.locationInput.value.trim();
-        if (!val) {
-          showToast('請輸入地點名稱或地址');
-          return;
+            showToast('自動語音導覽已開啟，靠近景點將自動播報！', 'success');
         }
-        closeLocationModal();
-        setLocationAndFetch(val, '手動指定地點', null, null, false);
-      });
 
-      el.presetLocBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          const name = btn.dataset.name;
-          const lat = parseFloat(btn.dataset.lat);
-          const lng = parseFloat(btn.dataset.lng);
-          closeLocationModal();
-          setLocationAndFetch(name, `${lat.toFixed(4)}, ${lng.toFixed(4)}`, lat, lng, false);
-        });
-      });
+        function disableAutoGuide() {
+            state.autoGuideEnabled = false;
+            els.btnAutoGuide.className = 'w-full py-2.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 active:scale-[0.98] transition-all';
+            els.autoGuideText.textContent = '🎧 開啟自動語音導覽';
 
-      // 底部抽屜
-      el.btnCloseSheet.addEventListener('click', closeSpotSheet);
-      el.spotSheetBackdrop.addEventListener('click', closeSpotSheet);
-      el.btnSheetSpeak.addEventListener('click', () => {
-        if (state.selectedSpot) playSpotSpeech(state.selectedSpot);
-      });
-      el.btnSheetAskAi.addEventListener('click', () => {
-        if (state.selectedSpot) askAiAboutSpot(state.selectedSpot);
-      });
-
-      // 語音播放控制列
-      el.btnAudioToggle.addEventListener('click', toggleSpeechPause);
-      el.btnAudioStop.addEventListener('click', () => stopSpeech(true));
-      el.btnAudioRate.addEventListener('click', cycleSpeechRate);
-
-      // 地圖控制
-      el.btnMapCenter.addEventListener('click', () => {
-        if (state.map && state.location.lat !== null && state.location.lng !== null) {
-          state.map.flyTo([state.location.lat, state.location.lng], 16, { duration: 0.6 });
-        } else {
-          showToast('尚未取得目前位置座標');
+            stopAllSpeech();
+            releaseWakeLock();
+            showToast('已暫停自動語音導覽', 'info');
         }
-      });
-      el.btnCloseMapCard.addEventListener('click', hideMapPreviewCard);
 
-      // 聊天表單與自動增高輸入框
-      el.chatInput.addEventListener('input', () => {
-        el.chatInput.style.height = 'auto';
-        el.chatInput.style.height = `${Math.min(el.chatInput.scrollHeight, 112)}px`;
-      });
-      el.chatInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-          e.preventDefault();
-          el.chatForm.dispatchEvent(new Event('submit'));
+        /**
+         * 呼叫 Gemini TTS API 生成 WAV Blob URL（含快取與最多 2 次指數退避重試）
+         */
+        async function fetchGeminiTtsUrl(text, cacheId, voiceName = state.geminiVoice) {
+            const cacheKey = `${cacheId}_${voiceName}`;
+            if (state.audioCache.has(cacheKey)) {
+                return state.audioCache.get(cacheKey);
+            }
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: `${TTS_STYLE_PROMPT}${text}` }]
+                }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName }
+                        }
+                    }
+                }
+            };
+
+            const result = await callGeminiAPI(payload, 2, GEMINI_TTS_MODEL);
+            const part = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType || 'audio/L16;codec=pcm;rate=24000';
+
+            if (!audioData) {
+                throw new Error('Gemini TTS 未回傳音訊資料');
+            }
+
+            const rateMatch = mimeType.match(/rate=(\d+)/i);
+            const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+            const pcmBytes = base64ToUint8Array(audioData);
+            const wavUrl = pcmToWavBlobUrl(pcmBytes, sampleRate, 1, 16);
+
+            state.audioCache.set(cacheKey, wavUrl);
+            return wavUrl;
         }
-      });
-      el.chatForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        sendChatMessage(el.chatInput.value);
-      });
 
-      // 離開頁面時停止語音
-      window.addEventListener('beforeunload', () => stopSpeech(true));
-    }
+        /**
+         * 停止目前正在播放或生成中的單則語音（不清空佇列）
+         */
+        function abortCurrentPlayback() {
+            state.activeAudioToken++;
+            sharedAudio.onended = null;
+            sharedAudio.onerror = null;
+            sharedAudio.pause();
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            state.isGeneratingAudio = false;
+            state.isSpeaking = false;
+            state.isPaused = false;
+            state.activePlaybackType = null;
+            state.currentUtterance = null;
+        }
 
-    // 啟動應用
-    window.addEventListener('DOMContentLoaded', () => {
-      lucide.createIcons();
-      renderCategories();
-      updateCategoryActionBar();
-      initSpeech();
-      bindEvents();
-      resetChatWelcome();
-      requestGPSLocation();
-    });
-  </script>
+        /**
+         * 播放單次獨立語音（如開場白、試聽），不計入景點已播報紀錄
+         */
+        async function playStandaloneSpeech(text, cacheId, label = '語音試聽', onComplete = null) {
+            abortCurrentPlayback();
+            const token = state.activeAudioToken;
+            state.currentPlayingPoi = { id: cacheId, name: label, currentDistance: null, isSystem: true };
+
+            if (state.voiceEngine === 'gemini') {
+                state.isGeneratingAudio = true;
+                updateMiniPlayerUI();
+                try {
+                    const wavUrl = await fetchGeminiTtsUrl(text, cacheId, state.geminiVoice);
+                    if (token !== state.activeAudioToken) return;
+                    state.isGeneratingAudio = false;
+                    playSharedAudioUrl(wavUrl, token, () => {
+                        state.currentPlayingPoi = null;
+                        updateMiniPlayerUI();
+                        if (onComplete) onComplete();
+                    });
+                } catch (err) {
+                    if (token !== state.activeAudioToken) return;
+                    state.isGeneratingAudio = false;
+                    showToast('Gemini 語音暫時無法使用，已自動切換為瀏覽器語音。', 'warning');
+                    playBrowserUtterance(text, token, () => {
+                        state.currentPlayingPoi = null;
+                        updateMiniPlayerUI();
+                        if (onComplete) onComplete();
+                    });
+                }
+            } else {
+                playBrowserUtterance(text, token, () => {
+                    state.currentPlayingPoi = null;
+                    updateMiniPlayerUI();
+                    if (onComplete) onComplete();
+                });
+            }
+        }
+
+        /**
+         * 透過共用 HTMLAudioElement 播放 WAV URL
+         */
+        function playSharedAudioUrl(url, token, onFinish) {
+            state.activePlaybackType = 'gemini';
+            state.isSpeaking = true;
+            state.isPaused = false;
+            sharedAudio.src = url;
+            sharedAudio.volume = 1.0;
+            applyAudioRate(sharedAudio);
+
+            sharedAudio.onended = () => {
+                if (token !== state.activeAudioToken) return;
+                state.isSpeaking = false;
+                state.isPaused = false;
+                state.activePlaybackType = null;
+                if (onFinish) onFinish();
+            };
+
+            sharedAudio.onerror = () => {
+                if (token !== state.activeAudioToken) return;
+                state.isSpeaking = false;
+                state.isPaused = false;
+                state.activePlaybackType = null;
+                if (onFinish) onFinish();
+            };
+
+            const p = sharedAudio.play();
+            if (p !== undefined) {
+                p.catch((err) => {
+                    if (token !== state.activeAudioToken) return;
+                    state.isSpeaking = false;
+                    state.isPaused = false;
+                    state.activePlaybackType = null;
+                    showToast('瀏覽器阻擋了自動播放，請點擊畫面或手動重播。', 'warning');
+                    if (onFinish) onFinish();
+                });
+            }
+            updateMiniPlayerUI();
+        }
+
+        /**
+         * 透過瀏覽器 Web Speech API 朗讀（備援或使用者指定）
+         */
+        function playBrowserUtterance(text, token, onFinish) {
+            if (!('speechSynthesis' in window)) {
+                showToast('您的瀏覽器不支援語音朗讀功能。', 'warning');
+                if (onFinish) onFinish();
+                return;
+            }
+            window.speechSynthesis.cancel();
+            state.activePlaybackType = 'browser';
+            state.isSpeaking = true;
+            state.isPaused = false;
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-TW';
+            utterance.rate = state.ttsRate;
+            const voice = getSelectedVoice();
+            if (voice) utterance.voice = voice;
+
+            utterance.onend = () => {
+                if (token !== state.activeAudioToken) return;
+                state.isSpeaking = false;
+                state.isPaused = false;
+                state.activePlaybackType = null;
+                state.currentUtterance = null;
+                if (onFinish) onFinish();
+            };
+
+            utterance.onerror = () => {
+                if (token !== state.activeAudioToken) return;
+                state.isSpeaking = false;
+                state.isPaused = false;
+                state.activePlaybackType = null;
+                state.currentUtterance = null;
+                if (onFinish) onFinish();
+            };
+
+            state.currentUtterance = utterance;
+            window.speechSynthesis.speak(utterance);
+            updateMiniPlayerUI();
+        }
+
+        /**
+         * 播報佇列處理
+         */
+        function processSpeechQueue() {
+            if (state.isSpeaking || state.isGeneratingAudio || state.speechQueue.length === 0) {
+                updateMiniPlayerUI();
+                return;
+            }
+            const nextPoi = state.speechQueue.shift();
+            playPoiSpeech(nextPoi);
+        }
+
+        async function playPoiSpeech(poi, isManual = false) {
+            if (isManual) {
+                unlockSharedAudio();
+                abortCurrentPlayback();
+            }
+
+            const token = ++state.activeAudioToken;
+            state.currentPlayingPoi = poi;
+            renderPoiMarkersAndFences();
+            renderPoiList();
+
+            const handleFinish = () => {
+                if (state.currentPlayingPoi && state.currentPlayingPoi.id === poi.id) {
+                    state.playedIds.add(poi.id);
+                    updatePlayedCountUI();
+                }
+                state.currentPlayingPoi = null;
+                renderPoiMarkersAndFences();
+                renderPoiList();
+                updateMiniPlayerUI();
+                processSpeechQueue();
+            };
+
+            if (state.voiceEngine === 'gemini') {
+                state.isGeneratingAudio = true;
+                updateMiniPlayerUI();
+                try {
+                    const wavUrl = await fetchGeminiTtsUrl(poi.script, poi.id, state.geminiVoice);
+                    if (token !== state.activeAudioToken) return;
+                    state.isGeneratingAudio = false;
+                    playSharedAudioUrl(wavUrl, token, handleFinish);
+                } catch (err) {
+                    if (token !== state.activeAudioToken) return;
+                    state.isGeneratingAudio = false;
+                    showToast('Gemini 語音生成失敗，已自動切換為瀏覽器語音。', 'warning');
+                    playBrowserUtterance(poi.script, token, handleFinish);
+                }
+            } else {
+                playBrowserUtterance(poi.script, token, handleFinish);
+            }
+        }
+
+        function togglePauseSpeech() {
+            if (state.isGeneratingAudio) return;
+
+            if (state.activePlaybackType === 'gemini') {
+                if (state.isPaused) {
+                    sharedAudio.play().catch(() => {});
+                    state.isPaused = false;
+                } else {
+                    sharedAudio.pause();
+                    state.isPaused = true;
+                }
+            } else if (state.activePlaybackType === 'browser' && 'speechSynthesis' in window) {
+                const synth = window.speechSynthesis;
+                if (state.isPaused) {
+                    synth.resume();
+                    state.isPaused = false;
+                } else if (synth.speaking) {
+                    synth.pause();
+                    state.isPaused = true;
+                }
+            }
+            updateMiniPlayerUI();
+        }
+
+        function skipCurrentSpeech() {
+            if (state.currentPlayingPoi && !state.currentPlayingPoi.isSystem) {
+                state.playedIds.add(state.currentPlayingPoi.id);
+                updatePlayedCountUI();
+            }
+            abortCurrentPlayback();
+            state.currentPlayingPoi = null;
+            renderPoiMarkersAndFences();
+            renderPoiList();
+            processSpeechQueue();
+        }
+
+        function stopAllSpeech() {
+            state.speechQueue = [];
+            abortCurrentPlayback();
+            state.currentPlayingPoi = null;
+            renderPoiMarkersAndFences();
+            renderPoiList();
+            updateMiniPlayerUI();
+        }
+
+        function updateMiniPlayerUI() {
+            if (!state.currentPlayingPoi) {
+                els.miniPlayer.classList.add('hidden');
+                return;
+            }
+            els.miniPlayer.classList.remove('hidden');
+            els.miniPoiName.textContent = state.currentPlayingPoi.name;
+            els.miniPoiDist.textContent = state.currentPlayingPoi.currentDistance != null
+                ? formatDistance(state.currentPlayingPoi.currentDistance)
+                : '';
+
+            if (state.isGeneratingAudio) {
+                els.miniWave.classList.add('hidden');
+                els.miniSpinner.classList.remove('hidden');
+                els.miniStatusText.textContent = '🎙️ AI 正在生成語音...';
+                els.miniPlayPauseIcon.className = 'fa-solid fa-hourglass-half text-xs opacity-60';
+            } else {
+                els.miniSpinner.classList.add('hidden');
+                els.miniWave.classList.remove('hidden');
+                if (state.isPaused) {
+                    els.miniWave.classList.add('wave-paused');
+                    els.miniStatusText.textContent = '導覽已暫停';
+                    els.miniPlayPauseIcon.className = 'fa-solid fa-play text-xs';
+                } else {
+                    els.miniWave.classList.remove('wave-paused');
+                    els.miniStatusText.textContent = state.activePlaybackType === 'gemini'
+                        ? 'Gemini AI 正在播報'
+                        : '正在播報導覽';
+                    els.miniPlayPauseIcon.className = 'fa-solid fa-pause text-xs';
+                }
+            }
+
+            if (state.speechQueue.length > 0) {
+                els.miniQueueBadge.textContent = `+${state.speechQueue.length} 待播`;
+                els.miniQueueBadge.classList.remove('hidden');
+            } else {
+                els.miniQueueBadge.classList.add('hidden');
+            }
+        }
+// ... existing code ... -->
+        /**
+         * UI 渲染：Gemini 聲線選項與語音引擎狀態
+         */
+        function renderGeminiVoices() {
+            els.geminiVoiceSelect.innerHTML = GEMINI_VOICES.map(v =>
+                `<option value="${v.id}">${escapeHtml(v.label)}</option>`
+            ).join('');
+            els.geminiVoiceSelect.value = state.geminiVoice;
+        }
+
+        function setVoiceEngine(engine) {
+            state.voiceEngine = engine;
+            document.querySelectorAll('.engine-btn').forEach(btn => {
+                const isActive = btn.dataset.engine === engine;
+                const checkIcon = btn.querySelector('.engine-check');
+                if (isActive) {
+                    btn.className = engine === 'gemini'
+                        ? 'engine-btn text-left p-2.5 rounded-xl border transition active:scale-[0.99] bg-indigo-50 border-indigo-500 text-indigo-900 ring-1 ring-indigo-500/40 flex items-center justify-between'
+                        : 'engine-btn text-left p-2.5 rounded-xl border transition active:scale-[0.99] bg-brand-50 border-brand-500 text-brand-900 ring-1 ring-brand-500/40 flex items-center justify-between';
+                    checkIcon.className = `fa-solid fa-circle-check ${engine === 'gemini' ? 'text-indigo-600' : 'text-brand-600'} text-sm engine-check`;
+                } else {
+                    btn.className = 'engine-btn text-left p-2.5 rounded-xl border transition active:scale-[0.99] bg-slate-50 border-slate-200 text-slate-600 flex items-center justify-between';
+                    checkIcon.className = 'fa-regular fa-circle text-slate-300 text-sm engine-check';
+                }
+            });
+            els.geminiVoicePanel.classList.toggle('hidden', engine !== 'gemini');
+            els.browserVoicePanel.classList.toggle('hidden', engine !== 'browser');
+        }
+
+        /**
+         * UI 渲染：預設地點 & 複選分類
+         */
+        function renderPresets() {
+// ... existing code ... -->
+            // 迷你播放器控制
+            document.getElementById('mini-player-info').addEventListener('click', () => {
+                if (state.currentPlayingPoi && !state.currentPlayingPoi.isSystem) {
+                    openDetailSheet(state.currentPlayingPoi);
+                }
+            });
+            document.getElementById('btn-mini-playpause').addEventListener('click', togglePauseSpeech);
+// ... existing code ... -->
+            // 設定分頁：語音引擎切換
+            document.querySelectorAll('.engine-btn').forEach(btn => {
+                btn.addEventListener('click', () => setVoiceEngine(btn.dataset.engine));
+            });
+
+            // 設定分頁：Gemini 聲線選擇與試聽
+            els.geminiVoiceSelect.addEventListener('change', (e) => {
+                state.geminiVoice = e.target.value;
+            });
+
+            document.getElementById('btn-test-gemini-voice').addEventListener('click', () => {
+                unlockSharedAudio();
+                playStandaloneSpeech(
+                    '哈囉！你現在聽到的是 Gemini 的自然語音，我們等一下就這樣像朋友一樣，邊走邊聊喔！',
+                    'sys_test_gemini',
+                    `試聽：${state.geminiVoice}`
+                );
+            });
+
+            // 設定分頁：瀏覽器語音選擇、試聽與語速
+            els.voiceSelect.addEventListener('change', (e) => {
+                state.selectedVoiceURI = e.target.value;
+            });
+
+            document.getElementById('btn-test-voice').addEventListener('click', () => {
+                if (!('speechSynthesis' in window)) return;
+                abortCurrentPlayback();
+                const u = new SpeechSynthesisUtterance('哈囉！你現在聽到的是這個聲音，我們等一下就用這個速度邊走邊聊喔！');
+                u.lang = 'zh-TW';
+                u.rate = state.ttsRate;
+                const voice = getSelectedVoice();
+                if (voice) u.voice = voice;
+                window.speechSynthesis.speak(u);
+            });
+
+            els.rateSlider.addEventListener('input', (e) => {
+                state.ttsRate = parseFloat(e.target.value);
+                els.rateValueLabel.textContent = `${state.ttsRate.toFixed(2)}x`;
+                applyAudioRate(sharedAudio);
+            });
+
+            // 設定分頁：自訂 API Key 儲存與清除
+            document.getElementById('btn-save-api-key').addEventListener('click', () => {
+                const val = els.customApiKeyInput.value.trim();
+                try {
+                    if (val) {
+                        localStorage.setItem(API_KEY_STORAGE_KEY, val);
+                        showToast('已儲存自訂 Gemini API Key', 'success');
+                    } else {
+                        localStorage.removeItem(API_KEY_STORAGE_KEY);
+                        showToast('已恢復使用預設環境金鑰', 'info');
+                    }
+                } catch (e) {
+                    showToast('無法儲存至 localStorage', 'error');
+                }
+            });
+
+            document.getElementById('btn-clear-api-key').addEventListener('click', () => {
+                els.customApiKeyInput.value = '';
+                try {
+                    localStorage.removeItem(API_KEY_STORAGE_KEY);
+                } catch (e) {}
+                showToast('已清除自訂 API Key', 'info');
+            });
+
+            // 設定分頁：重置已播報紀錄
+// ... existing code ... -->
+        /**
+         * 應用程式初始化
+         */
+        window.onload = function() {
+            renderPresets();
+            renderCategoryChips();
+            renderGeminiVoices();
+            setVoiceEngine(state.voiceEngine);
+
+            try {
+                const savedKey = localStorage.getItem(API_KEY_STORAGE_KEY);
+                if (savedKey) els.customApiKeyInput.value = savedKey;
+            } catch (e) {}
+
+            initMap();
+            initSheetDrag();
+            bindEvents();
+
+            if ('speechSynthesis' in window) {
+                loadVoices();
+                window.speechSynthesis.onvoiceschanged = loadVoices;
+            }
+
+            startGpsWatch();
+        };
+    </script>
 </body>
 </html>
